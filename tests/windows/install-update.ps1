@@ -76,7 +76,7 @@ function Installer([string]$log, [hashtable]$vars, [string]$line = "powershell -
     $p.WaitForExit()
     Add-Content -LiteralPath $file -Value (Get-Content -LiteralPath "$file.err" -Raw)
     Get-Content -LiteralPath $file | Out-Host
-    $whole = @(Select-String -LiteralPath $file -Pattern "CYTO-WINDOWS-WHOLE-SCRIPT:").Count
+    $whole = WholeScriptRuns $log
     Check ($ended) "$log ends by itself within $seconds s (CYTO-WINDOWS-WHOLE-SCRIPT printed $whole times)"
     Check ($whole -le 1) "$log re-runs README's line at most once ($whole)"
     return $p.ExitCode
