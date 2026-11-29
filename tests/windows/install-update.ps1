@@ -84,7 +84,8 @@ function Installer([string]$log, [hashtable]$vars, [string]$line = "powershell -
     foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
   }
 }
-function WholeScriptRuns($log) { @(Select-String -LiteralPath (Join-Path $Evidence $log) -Pattern "CYTO-WINDOWS-WHOLE-SCRIPT:").Count }
+# lines that start with the marker: a window whose stderr is redirected also writes it inside a CLIXML record
+function WholeScriptRuns($log) { @(Select-String -LiteralPath (Join-Path $Evidence $log) -Pattern "^CYTO-WINDOWS-WHOLE-SCRIPT:").Count }
 function Sign($repo, $tag) {
   Native "git" (@("-C", $repo) + $git + @("-c", "gpg.format=ssh", "-c", "user.signingkey=$key", "tag", "-s", $tag, "-m", $tag))
 }
