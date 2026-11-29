@@ -53,19 +53,39 @@ function ServeInstaller {
   }
   "http://127.0.0.1:$($listener.LocalEndpoint.Port)/install.ps1"
 }
-function Installer([string]$log, [hashtable]$vars, [string]$line = "powershell -ExecutionPolicy Bypass -c `"irm $url | iex`"") {
-  # README's line typed into a Windows PowerShell 5.1 window (the default: quoted, irm | iex), options as env vars
+function Installer([string]$log, [hashtable]$vars, [string]$line = "powershell -ExecutionPolicy Bypass -c `"irm $url | iex`"", [string]$window = "powershell", [int]$seconds = 600) {
+  # README's line typed into a window - Windows PowerShell 5.1 by default (quoted, irm | iex), or cmd - options as env
+  # vars. The window gets the line as typed text (-EncodedCommand, cmd /c) and is ended after $seconds: a line that
+  # re-runs itself without end (CYTO-WINDOWS-WHOLE-SCRIPT over and over) fails here instead of holding the job.
   $saved = @{}
   foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
+  $file = Join-Path $Evidence $log
+  # a window opened from the Start menu has the machine's module path; this pwsh's own (PowerShell 7 modules first) would
+  # load PowerShell 7's Archive module into Windows PowerShell, whose Expand-Archive then fails inside bun's installer
+  $saved["PSModulePath"] = $env:PSModulePath
+  $env:PSModulePath = [Environment]::GetEnvironmentVariable("PSModulePath", "Machine")
   try {
-    Write-Host "PS> $line"
+    Write-Host "$window> $line"
     # -NonInteractive: a split run of an unfixed install.ps1 reaches Get-Content with no path, which would wait for input
-    & powershell -NoProfile -NonInteractive -Command $line *>&1 | Tee-Object -FilePath (Join-Path $Evidence $log) | Out-Host
-    return $LASTEXITCODE
+    $start = if ($window -eq "cmd") { @{ FilePath = "cmd.exe"; ArgumentList = "/d /c $line" } } else {
+      @{ FilePath = "powershell.exe"; ArgumentList = "-NoProfile -NonInteractive -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($line)))" } }
+    $p = Start-Process @start -NoNewWindow -PassThru -RedirectStandardOutput $file -RedirectStandardError "$file.err"
+    $null = $p.Handle
+    $ended = $p.WaitForExit($seconds * 1000)
+    if (-not $ended) { & taskkill.exe /T /F /PID $p.Id *> $null; $p.WaitForExit() }
+    $p.WaitForExit()
+    Add-Content -LiteralPath $file -Value (Get-Content -LiteralPath "$file.err" -Raw)
+    Get-Content -LiteralPath $file | Out-Host
+    $whole = WholeScriptRuns $log
+    Check ($ended) "$log ends by itself within $seconds s (CYTO-WINDOWS-WHOLE-SCRIPT printed $whole times)"
+    Check ($whole -le 1) "$log re-runs README's line at most once ($whole)"
+    return $p.ExitCode
   } finally {
-    foreach ($k in $vars.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
   }
 }
+# lines that start with the marker: a window whose stderr is redirected also writes it inside a CLIXML record
+function WholeScriptRuns($log) { @(Select-String -LiteralPath (Join-Path $Evidence $log) -Pattern "^CYTO-WINDOWS-WHOLE-SCRIPT:").Count }
 function Sign($repo, $tag) {
   Native "git" (@("-C", $repo) + $git + @("-c", "gpg.format=ssh", "-c", "user.signingkey=$key", "tag", "-s", $tag, "-m", $tag))
 }
@@ -116,12 +136,41 @@ $code = Installer "install-wrong-fingerprint.log" @{ CYTO_REPO = $origin; CYTO_H
 Check ($code -ne 0) "wrong fingerprint: installer exits non-zero ($code)"
 Check ((Get-Content (Join-Path $Evidence "install-wrong-fingerprint.log") -Raw) -match "CYTO-WINDOWS-FINGERPRINT-MISMATCH") "wrong fingerprint: CYTO-WINDOWS-FINGERPRINT-MISMATCH printed"
 Check (-not (Test-Path (Join-Path $work "wrong\src\automation"))) "wrong fingerprint: no file of the clone was checked out"
+Check ((WholeScriptRuns "install-wrong-fingerprint.log") -eq 0) "wrong fingerprint: the quoted line in a PowerShell window is not taken for a split one"
+
+Write-Host "== S4d: the same line typed into cmd"
+$code = Installer "install-cmd-wrong-fingerprint.log" @{ CYTO_REPO = $origin; CYTO_HOME = (Join-Path $work "wrong-cmd"); CYTO_TRUST_KEY = "$key.pub"; CYTO_EXPECT_FINGERPRINT = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } -window cmd
+$log = Get-Content (Join-Path $Evidence "install-cmd-wrong-fingerprint.log") -Raw
+Check ($code -ne 0 -and $log -match "CYTO-WINDOWS-FINGERPRINT-MISMATCH") "cmd, wrong fingerprint: the whole script ran up to the fingerprint check ($code)"
+Check ((WholeScriptRuns "install-cmd-wrong-fingerprint.log") -eq 0) "cmd, wrong fingerprint: the quoted line is not taken for a split one"
+
+Write-Host "== S4e: irm | iex alone, typed into a PowerShell window"
+$code = Installer "install-bare-wrong-fingerprint.log" @{ CYTO_REPO = $origin; CYTO_HOME = (Join-Path $work "wrong-bare"); CYTO_TRUST_KEY = "$key.pub"; CYTO_EXPECT_FINGERPRINT = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } "irm $url | iex"
+$log = Get-Content (Join-Path $Evidence "install-bare-wrong-fingerprint.log") -Raw
+Check ($log -match "CYTO-WINDOWS-FINGERPRINT-MISMATCH") "irm | iex alone, wrong fingerprint: the whole script ran up to the fingerprint check"
+Check ((WholeScriptRuns "install-bare-wrong-fingerprint.log") -eq 0) "irm | iex alone, wrong fingerprint: not taken for a split line"
+
+Write-Host "== S4f: README's quoted line where the inner powershell's irm hands iex its lines (a profile does it here)"
+# A seminar PC printed CYTO-WINDOWS-WHOLE-SCRIPT without end for the quoted line typed in a PowerShell window, while irm |
+# iex alone ran whole there: the inner powershell ran install.ps1 split, and so did every re-run of README's line. A
+# Windows PowerShell profile that splits irm's text stands in for whatever did that; the re-run must happen once and end.
+$profileFile = Join-Path $env:USERPROFILE "Documents\WindowsPowerShell\profile.ps1"
+New-Item -ItemType Directory -Force -Path (Split-Path $profileFile) | Out-Null
+# a function named like the cmdlet: the irm alias resolves to it (an irm function would lose to the alias)
+[IO.File]::WriteAllText($profileFile, 'function Invoke-RestMethod { Microsoft.PowerShell.Utility\Invoke-RestMethod @args | ForEach-Object { $_ -split "`r?`n" } }' + "`n")
+try {
+  $code = Installer "install-split-child-wrong-fingerprint.log" @{ CYTO_REPO = $origin; CYTO_HOME = (Join-Path $work "wrong-split-child"); CYTO_TRUST_KEY = "$key.pub"; CYTO_EXPECT_FINGERPRINT = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; CYTO_INSTALL_URL = $url } -seconds 180
+} finally { Remove-Item -LiteralPath $profileFile -Force }
+$log = Get-Content (Join-Path $Evidence "install-split-child-wrong-fingerprint.log") -Raw
+Check ((WholeScriptRuns "install-split-child-wrong-fingerprint.log") -eq 1) "split inner run: README's line re-ran exactly once"
+Check ($log -match "CYTO-WINDOWS-FINGERPRINT-MISMATCH") "split inner run: the one re-run went through the whole script up to the fingerprint check"
 
 Write-Host "== S4c: the same, typed without its double quotes (the outer window's iex gets install.ps1 line by line)"
 $code = Installer "install-split-wrong-fingerprint.log" @{ CYTO_REPO = $origin; CYTO_HOME = (Join-Path $work "wrong-split"); CYTO_TRUST_KEY = "$key.pub"; CYTO_EXPECT_FINGERPRINT = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"; CYTO_INSTALL_URL = $url } "powershell -ExecutionPolicy Bypass -c irm $url | iex"
 $log = Get-Content (Join-Path $Evidence "install-split-wrong-fingerprint.log") -Raw
 Check ($log -notmatch "ParserError|Missing '\)'") "split line, wrong fingerprint: no parse error"
 Check ($log -match "CYTO-WINDOWS-FINGERPRINT-MISMATCH") "split line, wrong fingerprint: the whole script ran up to the fingerprint check"
+Check ((WholeScriptRuns "install-split-wrong-fingerprint.log") -eq 1) "split line, wrong fingerprint: README's line re-ran exactly once"
 
 Write-Host "== S1: install through iex, as README's line"
 $code = Installer "install.log" @{ CYTO_REPO = $origin; CYTO_TRUST_KEY = "$key.pub"; CYTO_EXPECT_FINGERPRINT = $fp; CYTO_OWNER_CALL = "boss" }
@@ -131,6 +180,7 @@ Check ($log -match "CYTO-RELEASE v900\.0\.0 \(signature checked\)") "install: ne
 Check ($log -match "CYTO-UPDATED v900\.0\.0 rc=0") "install: automation.install.update finished"
 Check ($log -match "DORI-INSTALLED pin=$($pin.Substring(0, 12))") "install: Dori installer finished on the pinned fork"
 Check ($log -match "CYTO-WINDOWS-INSTALLED") "install: CYTO-WINDOWS-INSTALLED printed"
+Check ((WholeScriptRuns "install.log") -eq 0) "install: README's quoted line ran once, not taken for a split one"
 Check ((& git -C (Join-Path $root "src") rev-parse HEAD) -eq (& git -C $stage rev-parse "v900.0.0^{commit}")) "cytoplasm checkout sits on v900.0.0"
 Check ((& git -C (Join-Path $env:USERPROFILE ".dori\src") rev-parse HEAD) -eq $pin) "fork checkout sits on the pin $pin"
 Check ((Get-Item (Join-Path $env:USERPROFILE ".agents\skills\dori-mode")).LinkType -eq "Junction") "dori-mode skill is a junction (no admin needed)"
@@ -201,7 +251,7 @@ Write-Host "== S1b: README's line typed without its double quotes: the outer win
 $code = Installer "install-split.log" @{ CYTO_REPO = $origin; CYTO_TRUST_KEY = "$key.pub"; CYTO_EXPECT_FINGERPRINT = $fp; CYTO_INSTALL_URL = $url } "powershell -ExecutionPolicy Bypass -c irm $url | iex"
 $log = Get-Content (Join-Path $Evidence "install-split.log") -Raw
 Check ($log -notmatch "ParserError|Missing '\)'") "split line: no parse error"
-Check ($log -match "CYTO-WINDOWS-WHOLE-SCRIPT") "split line: the installer noticed and ran README's line as one script"
+Check ((WholeScriptRuns "install-split.log") -eq 1) "split line: the installer noticed and ran README's line as one script, once"
 Check ($log -match "CYTO-WINDOWS-INSTALLED") "split line: the install still finished (CYTO-WINDOWS-INSTALLED)"
 Check ($log -match "CYTO-WINDOWS-WHOLE-SCRIPT-DONE: exit 0") "split line: the one-script run ended with exit 0 and says so"
 Check ($log -notmatch "failed to run|NativeCommandFailed") "split line: the split copy stops quietly (no red powershell.exe line after it)"
