@@ -155,8 +155,18 @@ def guarded_execute_draft(
     *,
     guard_request: GuardRequest | None = None,
 ) -> str:
-    """Run preflight directly before the frozen Calendar argv reaches ``gws``."""
+    """Run preflight directly before the frozen Calendar argv reaches ``gws``.
 
+    A create first checks the calendar for the same event and raises
+    ``calendar_dedupe.AlreadyExists`` instead of inserting (owner Q62).
+    """
+
+    import calendar_dedupe
+
+    existing = calendar_dedupe.before_insert(draft)
+    if existing is not None:
+        calendar_dedupe.record_skip(draft, approval, existing)
+        raise calendar_dedupe.AlreadyExists(existing)
     gate = _gate()
     try:
         result = gate.guarded_write(

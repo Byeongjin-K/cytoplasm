@@ -1,7 +1,7 @@
 ---
 name: calendar
 description: "내 일정을 보거나 새로 잡거나 바꾸거나 지울 때 사용(상대와 시간 조율은 제외). cha 본인 Google 캘린더 관리 스킬 (gws CLI). 조회(list)는 즉시. 소유자 Discord 지시로 시작한 본인 내부 쓰기는 dori-gate를 거쳐 카드 없이 실행한다. 본인 아닌 참석자 초대·본인 소유가 아니거나 공개된 일정 쓰기는 기존 승인 카드의 ✅가 필요하다. 모호한 시간은 되묻는다. 라우팅: 상대 미지정 요청은 calendar 소유; 피어가 명시돼도 '정확한 단일 시각'이면 제목 토큰으로 보고 본인 단독 일정=calendar; 피어+범위+조율 의사면 coordination으로 ROUTING-REJECT(exit 4); 의도 모호(피어명만/시각+조율 충돌)는 ROUTING-CLARIFY(exit 4, fail-closed)로 되묻는다."
-version: 1.8.0
+version: 1.9.0
 author: autophagy-agents
 license: MIT
 platforms: [linux]
@@ -36,6 +36,33 @@ cha 본인의 Google 캘린더를 gws CLI(OAuth, W0-6)로 관리한다.
   이 구분이 필요한 혼용 노드에서는 예외가 구현되기 전 전역 기본색을 켜지 않는다.
 
 [기능 소개·켜는 방법](../../docs/기능소개/캘린더-새-일정-기본색.md).
+
+## 같은 일정은 다시 만들지 않음 (소유자 Q62)
+
+생성 초안은 만들 때와 실행 직전에 같은 캘린더의 그날(KST)을 읽는다(`events list`, 읽기 전용).
+아래가 **모두** 맞는 일정이 있으면 같은 일정으로 보고 새로 만들지 않는다.
+
+- 시작과 끝이 같은 순간(종일 일정은 같은 날짜). 겹치기만 하면 다른 일정이다.
+- 기존 일정에 본인 말고 참석자가 없다(생성 초안은 참석자를 싣지 않는다).
+- 제목 낱말(NFKC·대소문자 무시, 글자·숫자 묶음)이 같거나 한쪽 낱말이 다른 쪽에 모두 들어 있다.
+  낱말이 더해진 후속 메일("… 2층 회의실 …")은 같고, 낱말이 바뀐 제목(팀 회의/팀 회식, 1차/2차)은 다르다.
+
+동작:
+
+- **초안·카드**(`draft-create`, 다이제스트 포함): 같은 일정이 있으면 초안에 `duplicate_of`(해시 밖)를 남기고
+  카드 v7이 `작업: 생성 안 함 …`과 `이미 있음: <기존 제목> · <날짜 시각>`을 보여 준다. ✅ 해도 만들지 않는다.
+  그날을 읽지 못하면 표시 없이 예전 카드(stderr `DUPLICATE-CHECK-UNAVAILABLE`) — 실행 직전 검사가 지킨다.
+- **실행 직전**(`confirm`·`owner-create`가 함께 지나는 `calendar_preflight.guarded_execute_draft`):
+  표시가 있으면 그대로, 없으면 다시 읽어 같은 일정이면 insert 하지 않는다. 초안은 `duplicate`,
+  감사 `skipped-duplicate`. `confirm`은 `ALREADY-EXISTS draft=<id> event=<기존 id> …`,
+  `owner-create`는 `OWNER-COMMAND-ALREADY-EXISTS calendar <id> existing=<제목 · 시각>`(성공 표시
+  `OWNER-COMMAND-WRITTEN` 없음 — 하루 요약에 남지 않는다)를 내고 exit 0. 감시자는 카드 아래
+  `🔁 … 이미 있음` 답글(다른 결과처럼 동작 종류·draft id만)을 단다. 그날을 읽지 못하면
+  **쓰지 않는다**(exit 6, fail-closed).
+- 이미 만들어진 일정을 지우거나 고치는 일은 하지 않는다. 같은 일정을 하나 더 만들고 싶으면
+  제목이나 시각을 다르게 해서 지시한다.
+
+[기능 소개](../../docs/기능소개/캘린더-중복-방지.md).
 
 ## 현재 승인 규칙 — 소유자 내부 쓰기는 카드 없이
 
@@ -142,7 +169,9 @@ python3 /srv/autophagy-skills/live/calendar/scripts/calendar_cli.py owner-create
 본인 외 참석자가 없는 초안은 기존 승인 실행기와 Google 재조회 검증으로 즉시 생성하고,
 같은 초안 저장소에 실행 완료와 `owner_command` 감사 기록(원 채널·메시지)을 남긴다.
 성공한 경우에만 `OWNER-COMMAND-WRITTEN calendar <draft id> create`를 출력하여
-상위 잡 러너가 하루 요약 원장에 기록한다. 실행 중이거나 결과가 불확실한 초안은
+상위 잡 러너가 하루 요약 원장에 기록한다. 같은 일정이 이미 있으면 만들지 않고
+`OWNER-COMMAND-ALREADY-EXISTS calendar <draft id> existing=<제목 · 시각>`를 낸다(위 「같은 일정은
+다시 만들지 않음」). 답장은 그 일정이 이미 있다고 전한다. 실행 중이거나 결과가 불확실한 초안은
 pending으로 노출하지 않아 워처가 재실행하거나 고아 승인 카드를 게시하지 않는다.
 
 동결된 실행 본문에 본인 외 참석자가 있거나 참석자의 본인 여부를 확인할 수 없으면,
