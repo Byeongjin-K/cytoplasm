@@ -135,6 +135,12 @@ URLLIB_CHUNK_SIZE = 1024 * 1024                  # 1 MB per read
 # coming stays 'fail' for the next retry and for the attachment archive's own recovery run,
 # which keeps no budget (see mail_attachment_retry.py).
 SYNC_LARGE_DOWNLOAD_BUDGET_S = 90.0
+
+# How long the inbox list may take to show its first row after login. It was 90 s (31 polls);
+# from 2026-11-30 the node's polls before the first row rose from at most 5 (11-29) to 21
+# (11-30) and 28 (12-01), and one 12-01 run hit the 31-poll end. 150 s keeps that slowest
+# day well inside the budget; the sync passes MAILON_INBOX_WAIT_S when a node sets it.
+INBOX_WAIT_S = 150.0
 # Longest single socket wait when a budget is set, so a stalled server cannot hold one read
 # far past the budget.
 BUDGETED_READ_TIMEOUT_S = 30.0
@@ -366,6 +372,7 @@ class InboxScraper:
         self, browser: AgentBrowser, attachments_dir: Path,
         *, folder_label: str = "inbox", all_folders: bool = False,
         large_download_budget_s: float | None = None,
+        inbox_wait_s: float = INBOX_WAIT_S,
     ) -> None:
         self.browser = browser
         self.attachments_dir = attachments_dir
@@ -375,6 +382,7 @@ class InboxScraper:
         #: Sent folder uid: an all-folder row from it is stored as folder 'sent' (issue #251).
         self.sent_uid: str | None = None
         self.large_download_budget_s = large_download_budget_s
+        self.inbox_wait_s = inbox_wait_s
 
     #: Seconds one urllib download may take in total; None keeps no limit.
     large_download_budget_s: float | None = None
@@ -382,14 +390,16 @@ class InboxScraper:
     # ------------------------------------------------------------ setup
 
     def resolve_inbox_folder_uid(
-        self, *, timeout_s: float = 90.0, poll_interval_s: float = 3.0,
+        self, *, timeout_s: float | None = None, poll_interval_s: float = 3.0,
     ) -> str:
         """Determine the inbox's folderUid from any mail row's onclick.
 
         The SPA renders the mail list tens of seconds after login on slow
         days (2026-07-20: one-shot probes failed repeatedly), so poll until
-        the deadline like the send path does.
+        the deadline (``timeout_s``, else ``inbox_wait_s``) like the send path does.
         """
+        if timeout_s is None:
+            timeout_s = self.inbox_wait_s
         # Try navigating via sidebar text link - any failure is OK as long as
         # mail rows become visible.
         for text in ("받은메일함", "Inbox", "INBOX"):

@@ -106,6 +106,9 @@ SYNC_FALLBACK_NOTE = (
 MAILON_ENV_ALLOWLIST = (
     "MAILON_ID", "MAILON_PW", "MAILON_TOTP_SECRET",
     "MAILON_LOGIN_URL", "HEADLESS", "MAX_MAILS_PER_RUN",
+    # Sync waits a node may tune without a code change (seconds; see mailon.main.cmd_sync).
+    "MAILON_INBOX_WAIT_S", "MAILON_SYNC_RETRY_PAUSE_S", "MAILON_SYNC_RETRY_WITHIN_S",
+    "MAILON_SYNC_RETRY_DEADLINE_S",
 )
 SYSTEM_ENV_KEEP = (
     "HOME", "PATH", "LANG", "LC_ALL", "TZ", "TERM", "USER", "LOGNAME",

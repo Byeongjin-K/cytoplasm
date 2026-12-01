@@ -75,6 +75,9 @@ class BrowserError(RuntimeError):
     def __init__(self, message: str = "", *, command: str = "") -> None:
         super().__init__(message)
         self.command = command
+        #: Set by ``login`` when the failure came after the credentials were submitted, so the
+        #: sync never submits them a second time (the first may have been a rejection).
+        self.credentials_submitted = False
 
 
 class AgentBrowser:
