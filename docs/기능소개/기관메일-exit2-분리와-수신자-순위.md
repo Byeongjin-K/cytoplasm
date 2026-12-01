@@ -29,7 +29,10 @@
 **브라우저 문제일 때.** compose가 기동 경쟁으로 죽으면 이제 `error_code`가 `browser_error`로
 나오고, 안내문은 "자격증명 문제가 아니므로 재인증·비밀번호 교체로 가지 말 것"으로 시작해
 잔여 chrome 정리 → agent-browser 확인 → selector 순으로 이끈다. 프로세스 종료코드는 여전히
-2라서 이 코드로 분기하던 호출자는 아무 영향을 받지 않는다.
+2라서 이 코드로 분기하던 호출자는 아무 영향을 받지 않는다. 느린 페이지가 남기는 agent-browser
+문구(`CDP command timed out`·`Resource temporarily unavailable`·`Operation timed out`)도
+2026-12-01부터 `cdp_timeout`·`browser_daemon_busy`·`operation_timeout` 시그니처로 브라우저 쪽에
+들어간다(전에는 `unclassified` → `auth_or_browser_error`).
 
 **메일 페이지가 끝내 안 만들어질 때.** 로그인은 됐는데 메일 페이지가 스스로를 만들지 못해
 mailon 이 `mail page did not build itself` 를 남기면 시그니처 `page_not_booted` 로 읽혀

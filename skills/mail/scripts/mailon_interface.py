@@ -48,6 +48,16 @@ MAILON_INTERFACE = {
         "send_unverified",
         "validation_error",
     ),    "failure_signatures": {
+        # Checked in this order, first match wins. agent-browser's own error for a page too busy
+        # to answer comes first (2026-11-30 on): its fixed 30 s CDP limit on an eval, its 30 s
+        # socket read giving up on an open, its 25 s action limit. mailon's FAIL line names no
+        # exception class, so these read `unclassified` before (follow-up 2026-10-24), and a
+        # timed-out `fill input[name="ipt-id"]` read as the login DOM signature. Each marker is
+        # BrowserError's "stderr=" quote of the CLI's "✗ " error line, so page text quoted in
+        # a LoginError can never pass for one.
+        "cdp_timeout": "stderr=✗ CDP command timed out",
+        "browser_daemon_busy": "stderr=✗ Failed to read: Resource temporarily unavailable",
+        "operation_timeout": "stderr=✗ Operation timed out",
         "inbox_folder_uid_selector": "folderUid",
         "login_dom_ipt_id": "ipt-id",
         "timeout": "Timeout",

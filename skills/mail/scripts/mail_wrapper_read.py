@@ -79,7 +79,13 @@ def mask_value(value: str, salt: str = "") -> str:
     return f"sha256:{digest[:16]}"
 
 
+#: A rejected login quotes the page's own text after ``snippet=`` (mailon login.py); that text
+#: is the webmail's, not a failure mark, so it never takes part in the classification.
+_PAGE_SNIPPET = re.compile(r" snippet=.*$", re.M)
+
+
 def classify_stderr(stderr: str) -> str:
+    stderr = _PAGE_SNIPPET.sub("", stderr)
     for name, marker in MAILON_INTERFACE["failure_signatures"].items():
         if marker in stderr:
             return name
