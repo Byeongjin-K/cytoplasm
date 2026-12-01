@@ -61,6 +61,14 @@ JSON.stringify({ready: document.readyState,
   runner: !!(window.cr && cr.ev && typeof cr.ev.processOnLoad === 'function')})
 """
 _RUN_ONLOAD_JS = "cr.ev.processOnLoad(); 'onload-ran'"
+# 2026-12-01: on a slower webmail the document was still parsing right after login
+# (readyState 'loading', no load handler yet) when BOOT_WAIT_S ran out, so boot gave up
+# and every name lookup failed with exit 2 after a good login. Sync never saw it: it
+# reaches this step only after two minutes of waiting for list rows. Measured live the
+# same day: 'interactive' with the handler after 30 s, and running it opened compose.
+# A still-parsing page gets this much more time, bounded so the read gate's 150 s for
+# a whole lookup (login included) still holds.
+LOADING_GRACE_S = 45.0
 
 
 class FolderBrowser(Protocol):
@@ -139,6 +147,7 @@ def _boot_state(browser: FolderBrowser) -> dict | None:
 
 def finish_page_boot(
     browser: FolderBrowser, *, wait_s: float = BOOT_WAIT_S, poll_s: float = 1.0,
+    loading_grace_s: float = LOADING_GRACE_S,
 ) -> str:
     """Make sure the mail page has built itself, and say how.
 
@@ -152,6 +161,12 @@ def finish_page_boot(
     for _ in range(polls):
         if state.get("init"):
             return "booted"
+        browser.wait_ms(int(poll_s * 1000))
+        state = _boot_state(browser) or {}
+    grace_polls = int(loading_grace_s // poll_s) if poll_s > 0 else 0
+    for _ in range(grace_polls):
+        if state.get("init") or state.get("ready") != "loading":
+            break
         browser.wait_ms(int(poll_s * 1000))
         state = _boot_state(browser) or {}
     if state.get("init"):

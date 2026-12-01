@@ -38,6 +38,7 @@ def _load(name: str):
         ("browser_error", "browser_error"),
         ("timeout", "browser_error"),
         ("inbox_folder_uid_selector", "browser_error"),
+        ("page_not_booted", "browser_error"),
     ),
 )
 def test_exit_two_is_split_by_the_signature_that_already_existed(
