@@ -2870,3 +2870,7 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
 
 - **macOS 에서 `systemctl` 자체가 없으면 도리 설치가 건너뛰기 분기로 가지 못할 수 있다** — `automation/install/dori_herdr.py` 는 `systemctl --user show-environment` 의 실패 종료값을 보고 서버·웹 유닛·리드를 건너뛰는데, `default_capture` 의 `subprocess.run` 은 명령이 없을 때 `FileNotFoundError` 를 그대로 던진다(코드 읽기로만 확인, macOS 실기 미측정) → `default_capture` 가 실행 파일 없음을 non-zero 로 돌려주게 하고 macOS 에서 한 줄 설치를 한 번 끝까지 재기. 영향: macOS 처음 설치가 리드 단계에서 멈출 수 있음 · 심각도 중.
   ↳ 처리(2026-11-27 · 해소): `default_capture` 와 `dori.py` 의 기본 실행기가 없는 명령을 셸처럼 127(실행 못 하면 126)로 돌려줘, `systemctl` 이 없으면 `DORI-HERDR-NO-SYSTEMD` 로 건너뛴 뒤 설치가 끝까지 간다. 그 줄과 「다음:」 줄이 `herdr` 탭에서 `omo`, 다른 탭에서 `dori serve` 를 켜라고 안내한다. `systemctl` 없는 우분투 24.04 컨테이너에서 한 줄 설치의 도리 단계를 실제로 돌려 확인했다(`tests/unit/test_install_dori_herdr.py`). 실제 Mac 실측은 남은 일이다(「리눅스 한 줄 설치·처음 설치 막힘 고침에서 남긴 것」의 측정 불릿).
+
+## 기관메일 수집 반복 실패 원인 조사에서 남긴 것 (2026-10-24)
+
+- **시간 초과 stderr 가 「분류 안 됨」으로 남는다** — 수집 실패의 `failure_signature` 표지는 대소문자를 가린 `Timeout` 만 찾아 `CDP command timed out`·`Operation timed out` 이 `unclassified`, 오류 코드는 인증·브라우저 미정(`auth_or_browser_error`)이 된다 → `mailon_interface.failure_signatures` 와 `mailon_failure.BROWSER_SIGNATURES` 에 시간 초과 표지를 더한다(인터페이스 문서와 함께). 영향: 진단 문구만, 수집 동작 무관. 심각도 낮음. [해소 2026-12-01: `mailon_interface.failure_signatures` 에 `cdp_timeout`(`CDP command timed out`)·`browser_daemon_busy`(`Resource temporarily unavailable`)·`operation_timeout`(`Operation timed out`)을 더하고 `mailon_failure.BROWSER_SIGNATURES` 에 넣었다. 같은 PR 에서 수집이 느린 페이지 실패를 회차 안에서 한 번 다시 시도한다([기관메일 10분 수집](기능소개/기관메일-10분-수집과-지금-수집.md)).]

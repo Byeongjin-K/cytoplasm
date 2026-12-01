@@ -6,6 +6,7 @@ import json
 import logging
 import signal
 import sys
+import time
 import traceback
 from dataclasses import asdict
 from datetime import datetime, timedelta
@@ -28,12 +29,12 @@ if sys.platform == "win32":
 
 from . import send_lock
 from .browser import AgentBrowser, BrowserError, unique_session_name
-from .config import PROJECT_ROOT, load_config, load_totp_secret
+from .config import PROJECT_ROOT, env_seconds, load_config, load_totp_secret
 from .login import LoginError, login
 from .folders import resolve_folder_uid, select_user_folders
 from .heal import backfill_bcc, backfill_large_links, prune_buttons
 from .resolve import parse_candidates, resolve_name
-from .scraper import SYNC_LARGE_DOWNLOAD_BUDGET_S, InboxScraper
+from .scraper import INBOX_WAIT_S, SYNC_LARGE_DOWNLOAD_BUDGET_S, InboxScraper
 from .send import (
     ComposeSender,
     SendRequest,
@@ -268,12 +269,142 @@ def _raise_terminated(signum, _frame) -> None:
     raise SyncTerminated(f"terminated by signal {signum} (caller timeout)")
 
 
+# One more attempt inside the same sync run, for a page that was only slow (2026-11-30 on):
+# agent-browser 0.38.1 ends every eval at a fixed 30 s CDP limit and every open at a fixed
+# 30 s socket read, neither settable from here, and on 2026-12-01 6 of 20 afternoon runs died
+# on one of them while login had worked every time. The browser markers are agent-browser's
+# own stderr as BrowserError quotes it ("stderr=" + its "✗ " error prefix), so page text in
+# a message can never pass for one; anything else, a rejected login above all, ends the run.
+_TRANSIENT_BROWSER_FAILURES = (
+    "stderr=✗ CDP command timed out",
+    "stderr=✗ Failed to read: Resource temporarily unavailable",
+)
+_INBOX_UID_UNRESOLVED = "could not resolve inbox folderUid"
+#: Pause before the second attempt: one TOTP step, so the next login never reuses a code.
+SYNC_RETRY_PAUSE_S = 30.0
+#: Retry only a first attempt that ended within this long: 300 s + the pause + the slowest
+#: whole successful run seen on the node (537 s, 2026-11-26) stays inside the wrapper's 900 s.
+SYNC_RETRY_WITHIN_S = 300.0
+#: The second attempt is cut at this many seconds from the run's start and recorded as failed,
+#: a minute before the wrapper's default 900 s timeout would kill the process.
+SYNC_RETRY_DEADLINE_S = 840.0
+
+
+class SyncRetryDeadline(BaseException):
+    """The second attempt ran into SYNC_RETRY_DEADLINE_S. A BaseException on purpose: the
+    per-mail loops log an ``Exception`` and go on, and the alarm fires only once."""
+
+
+def _arm_retry_deadline(seconds: float) -> bool:
+    """End the running attempt after ``seconds`` with SyncRetryDeadline (POSIX only)."""
+    if not hasattr(signal, "SIGALRM"):
+        return False
+
+    def _expire(_signum, _frame) -> None:
+        raise SyncRetryDeadline(f"sync retry deadline reached ({seconds:.0f}s left at the retry)")
+
+    signal.signal(signal.SIGALRM, _expire)
+    signal.alarm(max(1, int(seconds)))
+    return True
+
+
+def _transient_sync_failure(error: BaseException) -> bool:
+    """A slow-page failure worth one fresh attempt; never a login rejection, and never once
+    the credentials were submitted (a retry would send them a second time)."""
+    if isinstance(error, BrowserError):
+        return (not error.credentials_submitted
+                and any(marker in str(error) for marker in _TRANSIENT_BROWSER_FAILURES))
+    return (isinstance(error, RuntimeError) and not isinstance(error, LoginError)
+            and str(error).startswith(_INBOX_UID_UNRESOLVED))
+
+
+def _sync_once(browser: AgentBrowser, cfg, db: StateDB, folders: list[str], args,
+               since_days: int | None, counted: list[int]) -> tuple[int, int]:
+    """One login-to-backfill pass; ``counted[0]`` grows as folders finish, so the mails a
+    failed attempt already saved stay counted (the next attempt skips them as saved)."""
+    login(browser, cfg)
+    all_folders = folders == ["all"]
+    scraper = InboxScraper(
+        browser,
+        cfg.attachments_dir,
+        folder_label="all" if all_folders else "inbox",
+        all_folders=all_folders,
+        large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S,
+        inbox_wait_s=env_seconds("MAILON_INBOX_WAIT_S", INBOX_WAIT_S),
+    )
+    # Inbox uid is resolved unconditionally: cheap, proven, and the sent
+    # folder inference (allFolder histogram) needs it as the exclusion uid.
+    scraper.resolve_inbox_folder_uid()
+
+    limit = args.limit if args.limit is not None else cfg.max_mails_per_run
+    full_scan = args.full_scan
+
+    folder_uids: dict[str, str] = {}
+    sent_uid = None
+    if all_folders or "sent" in folders or "user" in folders:
+        # The all-folder and user-folder walks need it too: a sent mail stays folder 'sent'.
+        sent_uid = resolve_folder_uid(
+            browser, "보낸메일함",
+            inbox_uid=scraper.folder_uid or "",
+            account_email=cfg.mailon_id,
+        )
+        scraper.sent_uid = sent_uid
+    if all_folders or "inbox" in folders:
+        counted[0] += _sync_folder(db, scraper, cfg, limit, PROJECT_ROOT, full_scan)
+
+    if not all_folders and "sent" in folders:
+        if sent_uid:
+            folder_uids["sent"] = sent_uid
+            sent_scraper = InboxScraper(
+                browser, cfg.attachments_dir, folder_label="sent", all_folders=False,
+                large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S)
+            sent_scraper.folder_uid = sent_uid
+            counted[0] += _sync_folder(db, sent_scraper, cfg, limit, PROJECT_ROOT, full_scan)
+        # unresolvable -> warning already logged; sync stays fail-open
+    if "user" in folders:
+        user_scraper = InboxScraper(
+            browser, cfg.attachments_dir, folder_label="user", all_folders=True,
+            large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S)
+        user_scraper.folder_uid, user_scraper.sent_uid = scraper.folder_uid, sent_uid
+        counted[0] += _sync_user_folders(db, user_scraper, cfg, limit, PROJECT_ROOT, since_days)
+
+    # Retry previously-failed attachments (global, once per run).
+    retry_ok, retry_fail = scraper.retry_failed_attachments(db)
+    if retry_ok or retry_fail:
+        log.info("attachment retry phase: %d succeeded, %d still failing",
+                 retry_ok, retry_fail)
+    prune_buttons(db, PROJECT_ROOT, cfg.attachments_dir)
+    backfill_large_links(db, scraper, cfg.mails_dir, PROJECT_ROOT, folder_uids=folder_uids)
+    backfill_bcc(db, scraper, PROJECT_ROOT, folder_uids=folder_uids)
+    return retry_ok, retry_fail
+
+
+def _sync_failed(db: StateDB, run_id: int, new_count: int, error: BaseException) -> int:
+    """Record a failed run exactly as before the retry existed: 2 browser/login, 3 crash."""
+    if isinstance(error, (LoginError, BrowserError)):
+        db.finish_run(run_id, status="fail", new_mails=new_count, error=str(error))
+        log.error("sync failed: %s", error)
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 2
+    trace = "".join(traceback.format_exception(type(error), error, error.__traceback__))
+    db.finish_run(run_id, status="fail", new_mails=new_count, error=f"{error}\n{trace}")
+    log.error("sync crashed: %s\n%s", error, trace)
+    print(f"FAIL: {error}", file=sys.stderr)
+    return 3
+
+
 def cmd_sync(args) -> int:
-    """Full sync: log in, save new mails from the requested folders as Markdown."""
+    """Full sync: log in, save new mails from the requested folders as Markdown.
+
+    A slow-page failure of the first attempt gets one more attempt with a fresh browser
+    (``_transient_sync_failure``); a second failure, or any other failure, ends the run
+    with the same exit code and record as before.
+    """
     cfg = load_config()
     _setup_logging(cfg.logs_dir)
     db = StateDB(cfg.state_db_path)
     run_id = db.start_run()
+    started = time.monotonic()
     # SIGTERM ends the sync through the failure path below, so the run is recorded and
     # `finally` closes the browser (2026-10-13: killed syncs left both behind).
     signal.signal(signal.SIGTERM, _raise_terminated)
@@ -288,86 +419,51 @@ def cmd_sync(args) -> int:
         print(f"FAIL: {e}", file=sys.stderr)
         return 2
 
-    browser = _make_browser(cfg)
-    new_count = 0
-    try:
-        login(browser, cfg)
-        all_folders = folders == ["all"]
-        scraper = InboxScraper(
-            browser,
-            cfg.attachments_dir,
-            folder_label="all" if all_folders else "inbox",
-            all_folders=all_folders,
-            large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S,
-        )
-        # Inbox uid is resolved unconditionally: cheap, proven, and the sent
-        # folder inference (allFolder histogram) needs it as the exclusion uid.
-        scraper.resolve_inbox_folder_uid()
+    counted = [0]
+    pause_s = env_seconds("MAILON_SYNC_RETRY_PAUSE_S", SYNC_RETRY_PAUSE_S)
+    within_s = env_seconds("MAILON_SYNC_RETRY_WITHIN_S", SYNC_RETRY_WITHIN_S)
+    deadline_s = env_seconds("MAILON_SYNC_RETRY_DEADLINE_S", SYNC_RETRY_DEADLINE_S)
+    for attempt in (1, 2):
+        failure: BaseException | None = None
+        browser = _make_browser(cfg)
+        armed = attempt == 2 and _arm_retry_deadline(deadline_s - (time.monotonic() - started))
+        try:
+            retry_ok, retry_fail = _sync_once(browser, cfg, db, folders, args, since_days, counted)
+        except (Exception, SyncRetryDeadline) as e:  # classified by _sync_failed, as before
+            failure = e
+        finally:
+            if armed:
+                signal.alarm(0)
+        try:
+            browser.close()
+        except SyncTerminated as stopped:  # the caller's timeout still ends with a record
+            failure = failure or stopped
+        if failure is None:
+            break
+        elapsed = time.monotonic() - started
+        if attempt == 1 and _transient_sync_failure(failure):
+            if elapsed > within_s or elapsed + pause_s >= deadline_s:
+                log.warning("sync attempt 1 failed after %.0fs, no time left for a second one "
+                            "(retry budget %.0fs, deadline %.0fs); not retrying: %s",
+                            elapsed, within_s, deadline_s, failure)
+            else:
+                log.warning("sync attempt 1/2 failed on a slow page after %.0fs (%s); "
+                            "retrying once with a fresh browser in %.0fs",
+                            elapsed, failure, pause_s)
+                try:
+                    time.sleep(pause_s)
+                    continue
+                except SyncTerminated as stopped:
+                    failure = stopped
+        return _sync_failed(db, run_id, counted[0], failure)
 
-        limit = args.limit if args.limit is not None else cfg.max_mails_per_run
-        full_scan = args.full_scan
-
-        folder_uids: dict[str, str] = {}
-        sent_uid = None
-        if all_folders or "sent" in folders or "user" in folders:
-            # The all-folder and user-folder walks need it too: a sent mail stays folder 'sent'.
-            sent_uid = resolve_folder_uid(
-                browser, "보낸메일함",
-                inbox_uid=scraper.folder_uid or "",
-                account_email=cfg.mailon_id,
-            )
-            scraper.sent_uid = sent_uid
-        if all_folders:
-            new_count += _sync_folder(db, scraper, cfg, limit, PROJECT_ROOT, full_scan)
-        elif "inbox" in folders:
-            new_count += _sync_folder(db, scraper, cfg, limit, PROJECT_ROOT, full_scan)
-
-        if not all_folders and "sent" in folders:
-            if sent_uid:
-                folder_uids["sent"] = sent_uid
-                sent_scraper = InboxScraper(
-                    browser, cfg.attachments_dir, folder_label="sent", all_folders=False,
-                    large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S)
-                sent_scraper.folder_uid = sent_uid
-                new_count += _sync_folder(db, sent_scraper, cfg, limit, PROJECT_ROOT, full_scan)
-            # unresolvable -> warning already logged; sync stays fail-open
-        if "user" in folders:
-            user_scraper = InboxScraper(
-                browser, cfg.attachments_dir, folder_label="user", all_folders=True,
-                large_download_budget_s=SYNC_LARGE_DOWNLOAD_BUDGET_S)
-            user_scraper.folder_uid, user_scraper.sent_uid = scraper.folder_uid, sent_uid
-            new_count += _sync_user_folders(db, user_scraper, cfg, limit, PROJECT_ROOT, since_days)
-
-        # Retry previously-failed attachments (global, once per run).
-        retry_ok, retry_fail = scraper.retry_failed_attachments(db)
-        if retry_ok or retry_fail:
-            log.info("attachment retry phase: %d succeeded, %d still failing",
-                     retry_ok, retry_fail)
-        prune_buttons(db, PROJECT_ROOT, cfg.attachments_dir)
-        backfill_large_links(db, scraper, cfg.mails_dir, PROJECT_ROOT, folder_uids=folder_uids)
-        backfill_bcc(db, scraper, PROJECT_ROOT, folder_uids=folder_uids)
-
-        db.finish_run(run_id, status="ok", new_mails=new_count)
-        att_stats = db.attachment_stats()
-        log.info("sync OK: %d new mail(s); attachments ok=%d fail=%d",
-                 new_count, att_stats["ok"], att_stats["fail"])
-        print(_sync_summary_line(new_count, retry_ok, retry_fail))
-        return 0
-    except (LoginError, BrowserError) as e:
-        db.finish_run(run_id, status="fail", new_mails=new_count, error=str(e))
-        log.error("sync failed: %s", e)
-        print(f"FAIL: {e}", file=sys.stderr)
-        return 2
-    except Exception as e:
-        db.finish_run(
-            run_id, status="fail", new_mails=new_count,
-            error=f"{e}\n{traceback.format_exc()}",
-        )
-        log.error("sync crashed: %s\n%s", e, traceback.format_exc())
-        print(f"FAIL: {e}", file=sys.stderr)
-        return 3
-    finally:
-        browser.close()
+    new_count = counted[0]
+    db.finish_run(run_id, status="ok", new_mails=new_count)
+    att_stats = db.attachment_stats()
+    log.info("sync OK: %d new mail(s); attachments ok=%d fail=%d",
+             new_count, att_stats["ok"], att_stats["fail"])
+    print(_sync_summary_line(new_count, retry_ok, retry_fail))
+    return 0
 
 
 def cmd_status(args) -> int:

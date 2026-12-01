@@ -1,0 +1,59 @@
+"""A busy webmail page reads as a browser failure, never as an unknown one (2026-12-01).
+
+agent-browser reports a page too slow to answer in its own words: a fixed 30 s CDP limit on an
+eval, a 30 s socket read giving up on an open, a 25 s action limit. mailon's FAIL line names no
+exception class, so these read `unclassified` and the wrapper said `auth_or_browser_error` -
+the code that once sent a repair the wrong way for five days. Kept apart from
+test_mailon_failure_split.py, whose cases FS3 replay evidence may pin.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+_SCRIPTS = Path(__file__).resolve().parents[2] / "skills" / "mail" / "scripts"
+if str(_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS))
+
+import mail_wrapper_read  # noqa: E402
+import mailon_failure  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    ("stderr", "signature", "expected"),
+    (
+        ("FAIL: agent-browser failed (1): cmd=eval --stdin stderr=\u2717 CDP command timed out: "
+         "Runtime.evaluate", "cdp_timeout", "browser_error"),
+        ("FAIL: agent-browser failed (1): cmd=open https://webmail.example.invalid/ stderr=\u2717 "
+         "Failed to read: Resource temporarily unavailable (os error 11) (after 5 retries - "
+         "daemon may be busy or unresponsive)", "browser_daemon_busy", "browser_error"),
+        ("FAIL: agent-browser failed (1): cmd=wait --url **/mail stderr=\u2717 Operation timed out. "
+         "The page may still be loading or the element may not exist.", "operation_timeout",
+         "browser_error"),
+        # A fill of the login id field that timed out: nothing was submitted, so not auth.
+        ("FAIL: agent-browser failed (1): cmd=fill input[name=\"ipt-id\"] stderr=\u2717 CDP "
+         "command timed out: Runtime.callFunctionOn", "cdp_timeout", "browser_error"),
+        # Page text quoted in a rejected login never passes for agent-browser's own error,
+        # even when it copies that error line word for word.
+        ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "
+         "snippet='Credentials rejected. CDP command timed out'", "unclassified",
+         "auth_or_browser_error"),
+        ("FAIL: login did not leave /integrated/login. url=https://webmail.example.invalid/ "
+         "snippet='Credentials rejected. stderr=\u2717 CDP command timed out'", "unclassified",
+         "auth_or_browser_error"),
+        ("FAIL: LoginError: login did not leave /integrated/login", "login_error", "auth_error"),
+    ),
+)
+def test_a_slow_page_reads_as_a_browser_failure_not_an_unknown_one(
+    stderr: str, signature: str, expected: str
+) -> None:
+    # Given: the FAIL lines mailon printed on 2026-12-01 (they name no exception class).
+
+    # When: the wrapper reads the stderr of an exit 2.
+    found = mail_wrapper_read.classify_stderr(stderr)
+
+    # Then: a busy page is a browser failure, and a rejected login stays an auth failure.
+    assert found == signature
+    assert mailon_failure.classify_exit_two(found)[0] == expected

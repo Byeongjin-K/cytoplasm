@@ -52,6 +52,20 @@ def _as_bool(val: str | None, default: bool = False) -> bool:
     return val.strip().lower() in ("1", "true", "yes", "on", "y")
 
 
+def env_seconds(name: str, default: float) -> float:
+    """A wait in seconds from the environment; unset, unparsable or negative means ``default``.
+
+    Waits are tuned per node without a code change (the wrapper passes ``MAILON_*`` through its
+    allowlist), and a typo must never turn a wait into zero or a crash.
+    """
+    raw = os.environ.get(name, "").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
 def load_totp_secret() -> str:
     """Load just the TOTP secret. Useful for the `totp` CLI command
     which doesn't need full login credentials."""

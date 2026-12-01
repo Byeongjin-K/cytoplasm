@@ -272,52 +272,58 @@ def login(browser: AgentBrowser, cfg: Config) -> None:
 
     _fill_credentials(browser, cfg)
 
-    # Submit by calling the page's own login() JS function - this bypasses
-    # any visual overlay (popups) that might be blocking the click.
-    log.info("submitting login form")
-    # agent-browser prints eval results JSON-quoted ('"ok"'), so unwrap before comparing.
-    submitted = browser.eval_js(
-        "typeof login === 'function' ? (login(), 'ok') : 'no-login-fn'"
-    ).strip().strip('"')
-    if submitted == "no-login-fn":
-        raise LoginError(
-            "login form was never submitted: the page exposes no login() function "
-            "(eval returned 'no-login-fn'); refusing to spend the 25s navigation "
-            "budget on a navigation that cannot happen"
-        )
-    if submitted != "ok":
-        # An unrecognised shape is not evidence of failure: fall through to the URL
-        # poll below rather than block a login that may well have gone through.
-        log.warning("login submit returned %r; falling back to the URL wait", submitted)
-
-    # Wait for navigation away from the login page (up to 25s).
-    #
-    # This used to wait on the glob ``**/mail**`` and validate the URL only
-    # inside the ``except`` branch.  That glob matches the *host* — mailon.kr
-    # itself contains "mail" — so the wait returned immediately (32ms measured)
-    # and the except branch never ran.  A rejected login was therefore logged as
-    # "login succeeded", and the real failure surfaced much later as a
-    # BrowserError from the next page interaction, which exit code 2 folds into
-    # "auth_or_browser_error".  Poll the *path* instead and validate on every
-    # way out of the wait, so a rejected credential fails here as LoginError.
-    deadline = time.monotonic() + 25.0
-    url = browser.current_url()
-    while _on_login_page(url) and time.monotonic() < deadline:
-        browser.wait_ms(500)
-        url = browser.current_url()
-
-    if _on_login_page(url):
-        # Still sitting on the login form -> credential / OTP rejection.
-        try:
-            body = browser.eval_json(
-                "document.body.innerText.substring(0, 500)"
+    try:
+        # Submit by calling the page's own login() JS function - this bypasses
+        # any visual overlay (popups) that might be blocking the click.
+        log.info("submitting login form")
+        # agent-browser prints eval results JSON-quoted ('"ok"'), so unwrap before comparing.
+        submitted = browser.eval_js(
+            "typeof login === 'function' ? (login(), 'ok') : 'no-login-fn'"
+        ).strip().strip('"')
+        if submitted == "no-login-fn":
+            raise LoginError(
+                "login form was never submitted: the page exposes no login() function "
+                "(eval returned 'no-login-fn'); refusing to spend the 25s navigation "
+                "budget on a navigation that cannot happen"
             )
-        except Exception:
-            body = ""
-        raise LoginError(
-            f"login did not leave {_LOGIN_PATH}. url={url} "
-            f"snippet={str(body)[:200]!r}"
-        )
+        if submitted != "ok":
+            # An unrecognised shape is not evidence of failure: fall through to the URL
+            # poll below rather than block a login that may well have gone through.
+            log.warning("login submit returned %r; falling back to the URL wait", submitted)
+
+        # Wait for navigation away from the login page (up to 25s).
+        #
+        # This used to wait on the glob ``**/mail**`` and validate the URL only
+        # inside the ``except`` branch.  That glob matches the *host* — mailon.kr
+        # itself contains "mail" — so the wait returned immediately (32ms measured)
+        # and the except branch never ran.  A rejected login was therefore logged as
+        # "login succeeded", and the real failure surfaced much later as a
+        # BrowserError from the next page interaction, which exit code 2 folds into
+        # "auth_or_browser_error".  Poll the *path* instead and validate on every
+        # way out of the wait, so a rejected credential fails here as LoginError.
+        deadline = time.monotonic() + 25.0
+        url = browser.current_url()
+        while _on_login_page(url) and time.monotonic() < deadline:
+            browser.wait_ms(500)
+            url = browser.current_url()
+
+        if _on_login_page(url):
+            # Still sitting on the login form -> credential / OTP rejection.
+            try:
+                body = browser.eval_json(
+                    "document.body.innerText.substring(0, 500)"
+                )
+            except Exception:
+                body = ""
+            raise LoginError(
+                f"login did not leave {_LOGIN_PATH}. url={url} "
+                f"snippet={str(body)[:200]!r}"
+            )
+    except BrowserError as error:
+        # The form may already have been sent: whatever failed here, a retry would submit the
+        # credentials again, and a rejected password must never be tried twice.
+        error.credentials_submitted = True
+        raise
 
     log.info("login succeeded; url=%s", url)
 
