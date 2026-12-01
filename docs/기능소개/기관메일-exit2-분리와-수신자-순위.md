@@ -31,6 +31,11 @@
 잔여 chrome 정리 → agent-browser 확인 → selector 순으로 이끈다. 프로세스 종료코드는 여전히
 2라서 이 코드로 분기하던 호출자는 아무 영향을 받지 않는다.
 
+**메일 페이지가 끝내 안 만들어질 때.** 로그인은 됐는데 메일 페이지가 스스로를 만들지 못해
+mailon 이 `mail page did not build itself` 를 남기면 시그니처 `page_not_booted` 로 읽혀
+`browser_error` 가 된다(2026-12-01 전에는 `unclassified` 였다). 그 전에 mailon 은 아직
+읽히는 중인 문서를 최대 45초 더 기다리므로, 느린 날에도 `resolve` 가 주소를 찾는다.
+
 **진짜 인증 문제일 때.** stderr에 `LoginError`가 있으면 예전처럼 `auth_error` + 재인증
 절차가 나온다. 다만 ③번 수동 검증 단계는 실재하는 런타임
 `~/.hermes/mailon-runtime/current`를 가리킨다.

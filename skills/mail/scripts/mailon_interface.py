@@ -53,6 +53,8 @@ MAILON_INTERFACE = {
         "timeout": "Timeout",
         "login_error": "LoginError",
         "browser_error": "BrowserError",
+        # folders.finish_page_boot gave up: the mail page never built itself after login.
+        "page_not_booted": "mail page did not build itself",
     },
 }
 

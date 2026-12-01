@@ -410,6 +410,10 @@ MailOn 첨부파일은 Google Drive `<산출물 루트>/메일 첨부파일/<연
    `tabPanel._getMenuById is not a function`) mailon 이 페이지 자신의 load 처리기를 대신 돌리고,
    compose 가 그래도 안 열리면 새로고침 후 다시 연다. 어느 길이었는지는 `page_boot`
    (`booted`·`onload-run`·`not-booted`)로 남는다 (2026-10-13).
+   로그인 직후 문서가 아직 읽히는 중(readyState `loading`)이면 그 처리기를 돌리기 전에 최대
+   45초 더 기다린다. 그래도 안 되면 stderr 의 `mail page did not build itself` 줄이
+   `failure_signature: page_not_booted` → `error_code: browser_error` 로 분류된다 — 인증
+   문제가 아니다 (2026-12-01, 이름→주소 `resolve` 가 로그인 성공 뒤 exit 2 로 실패한 일).
    발송 실패 기록에는 원인 코드에 더해 `step`(멈춘 단계: `page_boot`·`mailbox_check`·
    `compose_open`·`compose_fields`·`editor_fill`·`attachment_upload`·`recipient_commit`·
    `send_trigger`·`sent_verify`·`login`·`session`), `browser_command`(실패한 agent-browser

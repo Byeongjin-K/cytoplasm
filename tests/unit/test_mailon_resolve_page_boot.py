@@ -88,3 +88,58 @@ def test_resolve_runs_the_page_load_handler_before_compose() -> None:
     assert page.calls.index("run_onload") < page.calls.index("compose")
     assert page.calls.count("compose") == 1
     assert resolve_mod.parse_candidates(cells, "Sample")[0].group == "organization"
+
+
+class _StillParsingPage(_StuckLoadPage):
+    """2026-12-01 live read: right after login the document was still parsing
+    (readyState 'loading', no load handler yet) for about 30 s, then reached
+    'interactive' with the handler defined. ``ready_at`` is when parsing ends;
+    None means it never does."""
+
+    def __init__(self, ready_at: float | None) -> None:
+        super().__init__()
+        self.ready_at = ready_at
+
+    def eval_js(self, script: str) -> str:
+        if script == folders._BOOT_STATE_JS:
+            self.calls.append("boot_state")
+            parsed = self.ready_at is not None and _CLOCK["now"] >= self.ready_at
+            return json.dumps({"ready": "interactive" if parsed else "loading",
+                               "init": self.booted, "runner": parsed})
+        return super().eval_js(script)
+
+
+def test_resolve_waits_out_a_page_that_is_still_parsing_after_login() -> None:
+    # Given: a page that stays at readyState 'loading' for 30 s after login.
+    page = _StillParsingPage(ready_at=30.0)
+
+    # When: a recipient name is looked up.
+    cells, _posts = resolve_mod.resolve_name(page, "Sample")
+
+    # Then: boot waited for parsing to end, ran the handler, and compose opened first try.
+    assert page.calls.index("run_onload") < page.calls.index("compose")
+    assert page.calls.count("compose") == 1
+    assert resolve_mod.parse_candidates(cells, "Sample")[0].group == "organization"
+
+
+def test_a_page_that_never_finishes_parsing_is_reported_as_a_browser_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Given: a page that never leaves readyState 'loading'.
+    page = _StillParsingPage(ready_at=None)
+    scripts = Path(__file__).resolve().parents[2] / "skills" / "mail" / "scripts"
+    sys.path.insert(0, str(scripts))
+    import mail_wrapper_read  # noqa: PLC0415
+    import mailon_failure  # noqa: PLC0415
+
+    # When: the boot step gives up within its bounded wait.
+    with caplog.at_level("WARNING", logger=folders.log.name):
+        outcome = folders.finish_page_boot(page)
+
+    # Then: the line it leaves is read as a browser-side failure, not "unclassified",
+    # so the wrapper does not hand the owner an auth-or-browser guess.
+    assert outcome == "not-booted"
+    assert _CLOCK["now"] <= folders.BOOT_WAIT_S + folders.LOADING_GRACE_S + 1
+    signature = mail_wrapper_read.classify_stderr(caplog.text)
+    assert signature == "page_not_booted"
+    assert mailon_failure.classify_exit_two(signature)[0] == "browser_error"
