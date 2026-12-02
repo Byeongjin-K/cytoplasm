@@ -107,15 +107,26 @@ def test_registry_cannot_rotate_kanban_or_restart_released_off_report(tmp_path, 
         rotate_target("report-hub")
 
 
-@pytest.mark.parametrize("state,status", [("inactive", "PASS"), ("active", "FAIL")])
-def test_doctor_reports_only_a_verified_shutdown_as_expected(tmp_path, state, status):
+@pytest.mark.parametrize("state,enabled,status", [
+    ("inactive", "disabled", "PASS"), ("active", "disabled", "FAIL"),
+    ("inactive", "enabled", "FAIL"),  # stopped but still starts at the next boot
+])
+def test_doctor_reports_only_a_verified_shutdown_as_expected(tmp_path, state, enabled, status):
     from automation.doctor.capabilities import evaluate
-    from tests.unit.test_doctor import _connected_home, _facts, _run
+    from tests.unit.test_doctor import _connected_home, _facts
 
     home = _connected_home(tmp_path)
     marker = services.marker_path(home, "hermes-dashboard")
     marker.parent.mkdir(parents=True)
     marker.write_bytes(b"off")
-    facts = _facts(home, run=_run(gateway=state), online=False)
+
+    def run(argv, _extra):
+        if argv[:3] == ("systemctl", "--user", "is-enabled"):
+            return (0 if enabled == "enabled" else 1), f"{enabled}\n"
+        if argv[0] == "systemctl":
+            return (0 if state == "active" else 3), f"{state}\n"
+        return 127, ""
+
+    facts = _facts(home, run=run, online=False)
     finding = next(f for f in evaluate(facts) if f.key == "legacy-service:hermes-dashboard")
     assert finding.status.value == status

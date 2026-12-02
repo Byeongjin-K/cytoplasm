@@ -15,11 +15,13 @@ from automation import legacy_services as services
 
 def _systemctl(installed: set[str]):
     def run(argv: tuple[str, ...]) -> tuple[int, str]:
-        verb, unit = argv[2], argv[3]
+        verb, unit = argv[2], argv[-1]
         if verb == "show":
             return 0, "loaded" if unit in installed else "not-found"
-        if verb == "stop":
-            return (0, "") if unit in installed else (5, "")
+        if verb == "disable":
+            return (0, "") if unit in installed else (1, "")
+        if verb == "is-enabled":
+            return (1, "disabled") if unit in installed else (4, "not-found")
         return 3, "inactive"
     return run
 
@@ -41,4 +43,4 @@ def test_a_loaded_unit_that_will_not_stop_still_fails_and_names_itself(
 
     assert services.install(tmp_path, "report-hub", "off", run) == 5
     assert not services.released_off(tmp_path, "report-hub")
-    assert f"LEGACY-SERVICE-FAIL unit={unit} step=stop" in capsys.readouterr().err
+    assert f"LEGACY-SERVICE-FAIL unit={unit} step=disable" in capsys.readouterr().err
