@@ -15,6 +15,8 @@ UNITS: Final = {
     "hermes-dashboard": ("hermes-dashboard.service",),
 }
 ALGORITHM: Final = "legacy-service-v1"
+# A stop alone lasts until the next boot: an enabled unit starts again (2026-12-02 node reboot).
+OFF_ENABLEMENT: Final = ("disabled", "not-found", "masked", "static")
 Run = Callable[[tuple[str, ...]], tuple[int, str]]
 
 
@@ -61,16 +63,21 @@ def check(home: Path, name: str, mode: str, run: Run = _run) -> str:
         code, output = run(("systemctl", "--user", "is-active", unit))
         if output.strip() != "inactive":
             return "unknown" if code not in (0, 3, 4) else "stale"
+        code, output = run(("systemctl", "--user", "is-enabled", unit))
+        if output.strip() in ("enabled", "enabled-runtime"):
+            return "stale"
+        if output.strip() not in OFF_ENABLEMENT or code not in (0, 1, 4):
+            return "unknown"
     return "ok"
 
 
 def install(home: Path, name: str, mode: str, run: Run = _run) -> int:
-    """Preserve all files; views use stop/start."""
+    """Preserve all files; views use disable --now / enable --now so the choice survives a reboot."""
     marker = marker_path(home, name)
     if mode == "on" and not marker.exists():
         return 0
     for unit in UNITS[name]:
-        command = ("stop" if mode == "off" else "start",)
+        command = ("disable" if mode == "off" else "enable", "--now")
         code, _ = run(("systemctl", "--user", *command, unit))
         if code:
             loaded = run(("systemctl", "--user", "show", unit, "--property=LoadState", "--value"))[1]
@@ -81,6 +88,10 @@ def install(home: Path, name: str, mode: str, run: Run = _run) -> int:
         code, output = run(("systemctl", "--user", "is-active", unit))
         if output.strip() != ("inactive" if mode == "off" else "active") or code not in (0, 3):
             print(f"LEGACY-SERVICE-FAIL unit={unit} step=is-active state={output.strip()}", file=sys.stderr)
+            return 5
+        output = run(("systemctl", "--user", "is-enabled", unit))[1].strip()
+        if output not in (("disabled", "static") if mode == "off" else ("enabled", "static")):
+            print(f"LEGACY-SERVICE-FAIL unit={unit} step=is-enabled state={output}", file=sys.stderr)
             return 5
     if mode == "off":
         marker.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
