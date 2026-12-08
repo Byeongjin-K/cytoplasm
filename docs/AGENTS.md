@@ -1,6 +1,6 @@
 # docs/ — 지식·증적 베이스 (탐색 가이드)
 
-설계·작업분해의 단일 진실은 여기가 아니라 [.omo/plans/autophagy-agents.md](../.omo/plans/autophagy-agents.md).
+설계·작업분해의 단일 진실은 여기가 아니라 .omo/plans/autophagy-agents.md.
 이 트리는 규약(guide)·인프라 변경 이력(patch)·검증 증적(qa)으로 나뉜다.
 
 ## 하위 분류

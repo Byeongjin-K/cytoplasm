@@ -518,7 +518,7 @@ sherpa-onnx/
 
 - 회의록 생성 본체: [`meeting`](../meeting/SKILL.md) — 칸반·통지·Drive 발행 소유
 - 발행 규약: [`drive-publish`](../../docs/guide/drive-publish.md)
-- 워처 규약: [`watcher-cron-설계규약`](../../docs/guide/watcher-cron-설계규약.md)
+- 워처 규약: `watcher-cron-설계규약`
 - 이번 개선: [전사 정확도 사용 중 개선 루프](../../docs/기능소개/전사-정확도-사용중-개선-루프.md)
 - 격리 엔진 설치·토큰·모델 동의 계약: [stt-engines](../../configs/stt-engines/README.md)
 - 소개: [`음성-녹취-회의록-자동화`](../../docs/기능소개/음성-녹취-회의록-자동화.md) ·

@@ -99,7 +99,7 @@
 - **자가학습 스킬 생성 감독 (W6-4)** — 반복 작업 감지 → 스킬 자동 제안(주 3건 상한), W1-8 파이프라인 강제. 증적 `docs/qa/W6-4/`.
 - **운영 문서화 + 재부팅 복구 (W6-5)** — 운영 가이드/복구 절차/장애 대응 트리, 재부팅 실기 검증. 증적 `docs/qa/W6-5/`.
 - **수리 보고 경로 재설계 (RRO)** — 티켓 종결 보고가 capability 바인드 enum-only 큐 → agent 소유 소비자(`repair-report-consumer` `*/5`) 직접 전송으로 바뀌어 유실·중복·누설을 동시에 닫았다. 유실 창은 sentinel로 게이트되는 ops 보정기(`*/10`)가 닫는다.
-  → [소개](기능소개/repair-report-redesign.md), [detect 런타임 배포](guide/repair-detect-runtime-배포.md), 증적 `docs/qa/RRO-0/`, `docs/qa/RRO-1/`, `docs/qa/RRO-2/`.
+  → [소개](기능소개/repair-report-redesign.md), detect 런타임 배포, 증적 `docs/qa/RRO-0/`, `docs/qa/RRO-1/`, `docs/qa/RRO-2/`.
 
 ### 의사결정 디지털 트윈 (DT Wave)
 
@@ -123,7 +123,7 @@
 
 - **승인 표면 단일화 (AS Wave)** — 소유자 전용 승인 = 행위 봇의 오너 DM / 스킬 공급망 승인 = 개인 서버 `#approvals`.
   정책 SSOT 모듈 및 conformance 테스트로 기계적 단일화 완비. → [소개](기능소개/승인-표면-단일화.md),
-  계획 [.omo/plans/approval-surface-ssot.md](../.omo/plans/approval-surface-ssot.md), 증적 `docs/qa/AS-0/`~`docs/qa/AS-3/`.
+  계획 .omo/plans/approval-surface-ssot.md, 증적 `docs/qa/AS-0/`~`docs/qa/AS-3/`.
 - **배포 샌드박스 자격증명 격리 (NF-1)** — 서명 주입 승인이 실제 오너 DM을 열던 경로를 승인 출처 allowlist로 닫고, 일회용 HOME으로 시크릿 폴백을 차단했다(17스킬 A/B 게이트 선행).
   반복되던 Discord `NOTIFY-FAIL`을 제거하면서 경계 실패의 원인 종류·HTTP 상태는 보존했다.
   → [소개](기능소개/배포-샌드박스-자격증명-격리.md), 증적 `docs/qa/NF-1/`.
@@ -144,7 +144,7 @@
 
 - **Peer attestation 자동 재검증 (repair `t_24a0ea01`)** — owner 승인은 시간으로 만료시키지 않고, peer 증명만 TTL을 넘으면 같은 hash·nonce·action·destination을 독립 재검증해 배포를 계속한다. 무효 binding·취소·철회·nonce 재사용은 refresh 전에 차단한다. → [소개](기능소개/peer-attestation-auto-refresh.md), 증적 `docs/qa/RTS-3/d3-attestation-refresh.txt`.
 - **개인 고유명사 preflight 통합 (EF5·EF5b)** — Todo·Calendar·Mail의 공통 pre-write guard와 private 감사를 연결했다. Todo·Calendar는 API 재조회로, Mail은 sender의 verified-response 계약으로 성공을 확인하며, 미확정 시 확인은 승인 게이트가 아닌 대화 내 `ENTITY-CLARIFY`다.
-  → [소개](기능소개/개인-고유명사-preflight-계약.md), [호출 흐름](guide/personal-entity-preflight.md), 증적 `docs/qa/RTS-2/ef5-gate.txt` · `docs/qa/RTS-3/ef5b-mail-preflight.txt`. 감사 로그·품질 지표(EF6)의 잔여는 PLAN 참조.
+  → [소개](기능소개/개인-고유명사-preflight-계약.md), 호출 흐름, 증적 `docs/qa/RTS-2/ef5-gate.txt` · `docs/qa/RTS-3/ef5b-mail-preflight.txt`. 감사 로그·품질 지표(EF6)의 잔여는 PLAN 참조.
 
 ### 자가수리 반영 경로·승인 (RTS-4)
 
@@ -280,24 +280,24 @@
 
 - **개인 서버 자유 대화·스레드 지원** — 채널 응답과 무멘션 스레드 응답을 각각 실증했고 두 관찰 창에서 예상 밖 봇 응답은 0건이었다. `channel_ack`·`thread_unmentioned_ack`·`unexpected_bot` 세 축 모두 green. → [소개](기능소개/개인서버-대화-채널.md)
 - **기관메일 발신자·전체 폴더·검색** — owner-DM 카드의 실제 발신자·CC와 비공개 표면 레닥션을 함께 보존하고, 사용자 폴더 수집과 read-only 다중 신호 검색을 추가했다. `3f94b445d39c6d94128e53aa540f54aecf0df1cd` → [소개](기능소개/기관메일-발신자-전체폴더-검색.md)
-- **스킬 게이트 peer trust-root 진단 분리** — 신뢰근원 설정 부재를 승인 부재와 다른 오류로 드러내고 봉인 staging 정리를 복구했다. `949532a93e1615da197ce85de9c423bcdf8dbe6e` → [패치](patch/2026-08-17-skill-gate-peer-trust-root-diagnostic.md)
+- **스킬 게이트 peer trust-root 진단 분리** — 신뢰근원 설정 부재를 승인 부재와 다른 오류로 드러내고 봉인 staging 정리를 복구했다. `949532a93e1615da197ce85de9c423bcdf8dbe6e` → 패치
 
 ### 병렬 후속 스윕 3차 (FS3, 2026-08-20)
 
 - **스킬 시나리오 단일 러너 조율안 (K2-B)** — `deploy-skill.sh`의 stage 1·post-mount 두 지점이 공용 러너와 어떻게 어긋나 있는지를 실측하고, 편집·실행 두 금지를 함께 풀어야 하는 이유와 풀린 뒤의 검증 설계·자격증명 격리안을 4절 조율안으로 냈다. 코드 변경 0. → [소개](기능소개/스킬-시나리오-단일러너-조율안.md)
-- **공개 릴리스 정책 (K5)** — `docs/` 전체를 공개 결정 아래에 두되 기존 공개 경로는 grandfather하고 새 경로만 exclude하며, 공개 컷 버전을 source commit 태그에서 유도한다. rollback floor는 런타임 롤백과 채널 전환에도 유지된다. → [소개](기능소개/공개-릴리스-정책.md)
+- **공개 릴리스 정책 (K5)** — `docs/` 전체를 공개 결정 아래에 두되 기존 공개 경로는 grandfather하고 새 경로만 exclude하며, 공개 컷 버전을 source commit 태그에서 유도한다. rollback floor는 런타임 롤백과 채널 전환에도 유지된다. → 소개
 - **FS3 보드 replay 정합화 (K1)** — 최종 replay가 `ALREADY-FIXED`로 확정한 13개 행을 열린 보드에서 제거하고 원래 묶음에 정정 사유를 남겼다. 요약표는 실측 재계산했으며 총계 문장도 행 합계와 함께 검사한다.
   → [소개](기능소개/문서보드-정리.md), 근거 PR #175·#181·#178·#177·#182·#189·#188·#190, 증적 `.omo/evidence/fs3/task-16-parallel-followup-sweep-3.txt`.
 
 ### Discord 공개 표면 노출 제거 (2026-08-21)
 
 - **Discord 공개 메시지 필터링** — 1:1 DM이 아닌 모든 Discord 표면(길드 채널·스레드·미지 chat_type)에서 이벤트 유형 allowlist로 사용자용 이벤트 5종만 내보내고, 스트리밍 초안·tool-progress·reasoning·내부 status·하트비트·백그라운드 원시 출력·승인 원시 명령을 억제한다. 문자열 세척이 아니라 유형 판정이며 미지 이벤트는 기본 비공개다.
-  `hermes_compat` 패치 캐리어 2건(`discord-public-message-policy`·`discord-public-approval-details`)으로 정착했고 배포는 owner-gated로 남는다. → [소개](기능소개/discord-공개-메시지-필터링.md), [패치](patch/2026-08-21-hermes-compat-public-message-policy.md)
+  `hermes_compat` 패치 캐리어 2건(`discord-public-message-policy`·`discord-public-approval-details`)으로 정착했고 배포는 owner-gated로 남는다. → 소개, 패치
 
 ### Discord DM 실행 라인 숨김 (2026-08-22)
 
 - **DM에서 도구 실행 진행 라인 제거** — 소유자 DM은 공개 표면 정책의 대상이 아니라 `🔎 Searching files …`·`📖 Reading …`·`💻 $ …` 같은 실행 라인이 그대로 보였다. 벤더 노브 `display.platforms.discord.tool_progress: "off"` 를 신규 설치 시드(`automation/provision-agent.sh`)와 노드 agent·peer 라이브 config 에 넣어 의미 있는 문장(interim assistant·최종 응답·승인 요청)만 남긴다. 전역 `display.tool_progress` 는 운영자 CLI 뷰까지 끄므로 쓰지 않았고, 주석 36줄을 지우는 `hermes config set` 대신 주석 보존 삽입 + 파싱 deep-equality 가드로 적용했다. 게이트웨이는 턴마다 config 를 다시 읽으므로 재시동 없이 다음 턴부터 적용된다.
-  회귀 `tests/unit/test_provision_agent_display.py`. → [소개](기능소개/discord-공개-메시지-필터링.md)
+  회귀 `tests/unit/test_provision_agent_display.py`. → 소개
 
 ### 서명 릴리스 태그 누락 즉시 통지 (2026-08-24)
 
@@ -358,7 +358,7 @@
 ### v1.1.0 편의 릴리스 (2026-09-03)
 
 - **release.sh --bump 와 MAJOR 기계 판정기** — `next_release_tag <repo> [major|minor|patch]`, `release_plan.major_signals` 가 base..head 의 정책·스키마·필수 설정 변경을 찾아 `--bump patch/minor` 를 거부하고 `--bump major` 패치노트에 `MAJOR: 운영자 조치 필요` 를 싣는다; 손 태그 불일치·prerelease 접미 결함도 함께 닫음. [소개](기능소개/릴리스-버전-자리-선택.md) · `automation/release_tag_lib.sh`·`release.sh`·`release_plan.py`.
-- **실행 사본 가드 14/14** — meeting·speechtotext·doctype·proposal·report·procurement·patent-prep·prompt 가 `governed_copy_refusal` 을 채택해 mutating CLI 전부가 live 마운트 밖 사본을 exit 3 으로 거부. [소개](기능소개/실행경로-가드-일반화.md) · `tests/unit/test_governed_copy_guard_conformance.py`.
+- **실행 사본 가드 14/14** — meeting·speechtotext·doctype·proposal·report·procurement·patent-prep·prompt 가 `governed_copy_refusal` 을 채택해 mutating CLI 전부가 live 마운트 밖 사본을 exit 3 으로 거부. 소개 · `tests/unit/test_governed_copy_guard_conformance.py`.
 - **승인 원장 KPI 집계기** — `python3 -m automation.approval_kpi --root <dir>` 가 kind 별 건수·일평균·p50/p95·재요청률과 소스에서 읽은 TTL·리마인더 표를 낸다(읽기 전용). [소개](기능소개/승인-원장-KPI.md) · `docs/guide/approval-kpi.md`.
 - **LiteLLM 실제 completion 프로브** — healthcheck 에 `litellm_completion` 행을 더해 liveliness 200 뒤의 상류 429 를 FAIL·수리 티켓으로 드러낸다. 노드 래퍼 설치는 소유자 단계. [소개](기능소개/LiteLLM-실제-completion-프로브.md).
 - **후속 과제 5건 해소** — pipeline_lock class CM · RelocationStore 분리 · Drive 폴더 캐시 재검증 · 승인 카드 리액션 best-effort · LiteLLM 프로브. 원문·처리는 [follow-ups-deferred.md](follow-ups-deferred.md) 해소 기록.
