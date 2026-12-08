@@ -146,7 +146,8 @@ if (-not (Test-Path (Join-Path $src ".git")) -or -not (Test-Path $signers)) {
       Native "git" @("-C", $src, "fetch", "-q", "--no-tags", "origin", "+refs/tags/${tag}:refs/tags/${tag}")
       # git reports a good signature on stderr; under 5.1 a redirected stderr line would otherwise stop the script
       $ErrorActionPreference = "Continue"
-      $said = & git -C $src -c "gpg.ssh.allowedSignersFile=$allowed" verify-tag $tag 2>&1 | Out-String
+      # each line as its own text: Out-String would wrap 5.1's stderr records at the window's width and cut the sentence
+      $said = (& git -C $src -c "gpg.ssh.allowedSignersFile=$allowed" verify-tag $tag 2>&1 | ForEach-Object { "$_" }) -join "`n"
       $ErrorActionPreference = "Stop"
       if ($LASTEXITCODE -eq 0 -and $said -match "Good `"git`" signature for $([regex]::Escape($Principal))") { $chosen = $tag; break }
       Write-Host "CYTO-UNSIGNED-SKIP $tag"
