@@ -814,7 +814,7 @@ sudo -u agent -H bash -lc '
 
 ## 9. 이 문서가 실제로 검증된 범위
 
-정직하게 적는다. 근거는 `docs/qa/P0-5/`와 [`docs/qa/INSTALL-TUI/`](../qa/INSTALL-TUI/)에 있다.
+정직하게 적는다. 근거는 `docs/qa/P0-5/`와 `docs/qa/INSTALL-TUI/`에 있다.
 
 - **검증됨**: `--dry-run` 전 구간이 깨끗한 컨테이너에서 rc 0. 전제 미충족 6종이 각각
   이름을 지목해 보고된다. 비-root 실행 거부. 신뢰키 지문 대조·불일치 거부.
@@ -824,7 +824,7 @@ sudo -u agent -H bash -lc '
   스텁을 놓고 다시 돌리면 `discord-readiness`가 토큰 없이 `[WARN]`으로 지나가고, 배포키
   생성·등록 안내·gitleaks·체크아웃 2개·자산 파일·심링크·healthcheck 프로브·타이머·신뢰키
   검증까지 계획 50/50 항목에 도달한 뒤, 서비스가 없는 컨테이너이므로 `[FAIL] healthcheck`로
-  끝난다. 증적 [docs/qa/INSTALL-TOKEN-WARN/](../qa/INSTALL-TOKEN-WARN/).
+  끝난다. 증적 docs/qa/INSTALL-TOKEN-WARN/.
 - **아직 실호스트에서 검증되지 않음**: 실제 Hermes·Discord 전제 뒤 `healthcheck.sh` 전부
   PASS → 서명 릴리스 push 후 `current` 전진. 하네스는 외부 전제를 대신 설치하거나 모의
   통과시키지 않는다(스텁은 Hermes 런타임도 Discord 접근도 증명하지 않는다). 첫 실제
@@ -837,4 +837,4 @@ sudo -u agent -H bash -lc '
   [quickstart-install.md](quickstart-install.md) · [`automation/install/quickstart.sh`](../../automation/install/quickstart.sh)
 - 환경변수 템플릿: [`configs/env.example`](../../configs/env.example)
 - 노드 config 예제: [`configs/node.example.toml`](../../configs/node.example.toml)
-- 검증 증적: [`docs/qa/P0-5/summary.md`](../qa/P0-5/summary.md)
+- 검증 증적: `docs/qa/P0-5/summary.md`

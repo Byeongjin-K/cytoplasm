@@ -69,5 +69,5 @@ SSH_ORIGINAL_COMMAND='echo not-allowlisted' bash "$HOME/.local/libexec/autophagy
 - 계획 표시: `automation/install/assets.py`
 - 생성기: `automation/healthcheck_probe_wrapper.sh`, `automation/provision-healthcheck-probe.sh`
 - 회귀 테스트: `tests/unit/test_install_healthcheck_probe_asset.py`
-- systemd 컨테이너 실측: [설치 자산 증거](../qa/INSTALL-TUI/10-wrapper-asset-container.txt)
+- systemd 컨테이너 실측: 설치 자산 증거
 - 운영 절차: 운영 가이드

@@ -377,7 +377,7 @@
   채널 대상을 지원하는지 노드에서 `hermes cron create --help`로 확인 후 지원 시 전환.
   **실패 마커만 DM으로 옴 · 심각도 낮음**.
 
-관련 기능: [소유자향 통지·승인의 #agent-chat 이관](기능소개/승인-agent-chat-스레드.md).
+관련 기능: 소유자향 통지·승인의 #agent-chat 이관.
 
   ↳ 재판정(2026-09-19, D041): PARTIAL — 설치된 CLI는 platform:chat_id를 지원한다. 현재 mail-daily-digest는 deliver=discord이며 최근 실행은 ok다. 실제 해석된 채널/DM 목적지는 목록에 없어 이관 완료로 보지 않는다.
 ## RAG 런타임 배포·탐지 수리 중 발견한 후속 과제 (2026-08-22)
@@ -431,7 +431,7 @@
   `aff99eb0…` 다 → 다음 재개 틱 뒤 `readlink /srv/autophagy-skills/live/{todo,mail}` 로 확인하고,
   또 실패하면 `journalctl -u autophagy-supply-chain-watch` 가 다음 장벽을 가리킨다(오늘 세 번 그랬다).
   **소유자 ✅ 2건과 pending 레코드는 보존됨 · 심각도 중**.
-  ↳ 재판정(2026-09-20, D051): NODE-VERIFIED-DIGEST — 소유자 승인 v1.9.2의 `deploy_all.sh --verify`가 exit 0으로 전량 마운트 일치를 확인했다. 과거의 마운트 미확인은 닫되, digest 영수증을 실행 정상 증거로 확대하지 않는다([실측](qa/KFX-LIVE/summary.md)).
+  ↳ 재판정(2026-09-20, D051): NODE-VERIFIED-DIGEST — 소유자 승인 v1.9.2의 `deploy_all.sh --verify`가 exit 0으로 전량 마운트 일치를 확인했다. 과거의 마운트 미확인은 닫되, digest 영수증을 실행 정상 증거로 확대하지 않는다(실측).
 - **mail 의 게시↔판독 레이스가 재현되는지 미검증이다** — 증명 게시 1초 뒤 `absent` 판정이 반복되던
   현상은, 재개가 재게시 대신 곧장 검증·마운트로 가게 되면서 그 재증명 루프 자체가 사라졌을 수 있다.
   그러나 실물로 확인하지 않았다 → 위 마운트 확인 시 `REJECTED: valid peer attestation absent` 가
@@ -474,7 +474,7 @@ OWNER 체크리스트 9번·F4 판정 중 발견. `skill_mount_drift.py`를 라�
 
 - **`budget`·`calendar`·`coordination`·`mail`·`wiki` 다섯 종 전부 `SKILL-STALE`이다** — 릴리스와 마운트 digest가 전면 불일치한다(예: mail 릴리스 `019a405f…` vs 마운트 `091ddd36…`). 즉 **코드에는 있지만 프로덕션에서 도지 않는 수정이 다섯 스킬에 걸쳐 쌓여 있다** — 429 백오프(PR #31·#32), G2 승인 판정 단일화(PR #50), G5 다이제스트 JSON 계약 하드닝(PR #47)이 여기 해당한다. **동작·보안 결함은 아니다**(구버전이 정상 동작 중이고 게이트는 fail-closed) **· 심각도 중** — 고쳐놓은 결함이 계속 재발한다는 뜻이다. 조치: `automation/deploy-skill.sh`로 다섯 종을 재배포한다(스킬당 소유자 ✅ 1회, 총 5회). 배포 뒤 `readlink /srv/autophagy-skills/live/<skill>`이 릴리스 digest와 같아지는지로 판정한다.
 
-  ↳ 재판정(2026-09-20, D058): NODE-VERIFIED-DIGEST — v1.9.2 전량 검증 exit 0과 정상 헬스체크의 skill-mount PASS로 현재 마운트 지문을 확인했다. 8월의 SKILL-STALE 관측을 현재 장애로 재사용하지 않으며, 실행 검증은 별도로 남긴다([실측](qa/KFX-LIVE/summary.md)).
+  ↳ 재판정(2026-09-20, D058): NODE-VERIFIED-DIGEST — v1.9.2 전량 검증 exit 0과 정상 헬스체크의 skill-mount PASS로 현재 마운트 지문을 확인했다. 8월의 SKILL-STALE 관측을 현재 장애로 재사용하지 않으며, 실행 검증은 별도로 남긴다(실측).
 ## 배포 미러 임시 워크트리 누수 — trap 정리 실패 (2026-08-04 실측)
 
 OWNER 체크리스트 1번(`.git` 권한 회수) 조사 중 발견. 권한 자체는 해소됐다(2775→2755, 그룹쓰기 1629개→0, agent 소유 356개→0).
@@ -599,14 +599,14 @@ OWNER-37이 그 외부 상태 판정만 소유한다.
   ↳ 처리(2026-09-03): 노드 운영자가 폭주 해소 후 재판정 — mirror-dirty 는 이번 스윕의 미러 동결 문구가, HELPER-DRIFT·RUNTIME-PACKAGE DIFF 는 provision-deploy-converge.sh·memory_curator/deploy.sh 실행이 닫는다
 
 
-  ↳ 재판정(2026-09-20, D079): OWNER — 정상 스윕에서 root 헬퍼 `origin_snapshot.sh` 차이와 memory_curator 런타임 5개 DIFF·`notice.py` ABSENT를 확인했다. 워처 3개는 미배포가 아니라 조회 UNKNOWN이고, 미러 판정은 과거 dirty가 아닌 미릴리스 main과의 차이다. 기존 운영자 수렴 조건을 유지한다([원인·범위](qa/KFX-LIVE/summary.md)).
+  ↳ 재판정(2026-09-20, D079): OWNER — 정상 스윕에서 root 헬퍼 `origin_snapshot.sh` 차이와 memory_curator 런타임 5개 DIFF·`notice.py` ABSENT를 확인했다. 워처 3개는 미배포가 아니라 조회 UNKNOWN이고, 미러 판정은 과거 dirty가 아닌 미릴리스 main과의 차이다. 기존 운영자 수렴 조건을 유지한다(원인·범위).
   [해소 확인 2026-10-01] memory_curator 런타임 — 워처 래퍼가 홈 사본 대신 릴리스 트리의 패키지를 import 하게 바뀌어 낡은 사본이 실행 경로에서 빠졌고, 그 사본은 `policy=retired` 로 선언됐다 — `1cd0051f`. root 헬퍼 — v1.14.0 컷 전에 소유자가 프로비저너를 다시 돌려 2026-09-30 재측정 `HELPER-DRIFT-PASS`(소유자 조치, 커밋 없음). **잔여**: 워처 3개의 조회 UNKNOWN 은 그대로 남는다.
 ## 후속 과제 스윕 4 착지 후 소유자만 닫을 수 있는 것 (2026-09-03)
 
 - **[OWNER] 중앙 매니페스트(`configs/watcher-deploy-manifest.txt`) 바이트가 바뀌었다 → 노드에서 `automation/healthcheck_probe_wrapper.sh --install` 을 다시 돌리고, 새 배포기 `automation/cost-report/deploy.sh`·`automation/reminder_poller/deploy.sh`·`automation/repair/deploy.sh`·`automation/skill_generation/deploy.sh` 를 한 번씩 실행해 손배포 사본을 선언된 배포본으로 바꾼다.** 그 전까지 `healthcheck_wrapper_current` 프로브가 지문 불일치를 알린다(심각도: 중).
-  ↳ 재판정(2026-09-20, D080): OWNER-PROBE-ASSET — 주 노드의 설치된 allowlist 입력 지문과 현재 생성기 지문이 다르다. RAG 노드는 header 조회 자체가 거부/불통으로 남아 부재를 단정하지 않는다. 전량 배포 영수증은 이 운영자 자산을 대신 검증하지 않으며, 재생성은 원래의 소유자 실행 절차로 남긴다([실측](qa/KFX-LIVE/summary.md)).
-  ↳ 재관측(2026-10-01, RCB-1): 릴리스 v1.14.1 반영 뒤에도 두 노드 모두 `healthcheck_wrapper_current` 가 FAIL 이다 — 운영자 계정이 각 노드에서 `bash /srv/autophagy-agent-current/automation/healthcheck_probe_wrapper.sh --install <node>` 를 1회 실행한다. 명령·근거·함께 풀릴 증상은 [RCB-1 소유자 조치](qa/RCB-1/owner-actions.md) ①이 단독으로 소유한다.
-  ↳ 처리(2026-10-02 · 해소): 래퍼와 배포기 둘 다 닫혔다. 래퍼 — 두 노드 모두 헬스체크 틱 `healthcheck-20261002T002001Z` 의 FAIL 뒤 `T002501Z` 부터 `healthcheck probe allowlist matches the checks` 가 PASS 이고, v1.14.4(`1fc11c72`) 위임 프로브도 두 노드 `WRAPPER-PASS` 다. 주 노드 설치본은 `--print <primary-node>` 출력과 바이트가 같아 `--install` 은 무동작이고, 10-01 에 함께 보이던 `WATCHER-DRIFT-UNKNOWN`·수리 티켓 rc 126 도 사라졌다. 배포기 — 네 배포기의 산출물(`send_cost_report.py`·`poll_reminders.py`·`repair_report_consume_watch.py`·`05-skill-generation`)은 중앙 매니페스트의 `required` 행이고, 노드 판정이 「전량 일치, 할 일 없음」, 영수증의 `pending_owner_actions`·`undeclared` 가 빈 목록이다. 근거는 [RCB-1 소유자 조치](qa/RCB-1/owner-actions.md) 「① 해소 확인」.
+  ↳ 재판정(2026-09-20, D080): OWNER-PROBE-ASSET — 주 노드의 설치된 allowlist 입력 지문과 현재 생성기 지문이 다르다. RAG 노드는 header 조회 자체가 거부/불통으로 남아 부재를 단정하지 않는다. 전량 배포 영수증은 이 운영자 자산을 대신 검증하지 않으며, 재생성은 원래의 소유자 실행 절차로 남긴다(실측).
+  ↳ 재관측(2026-10-01, RCB-1): 릴리스 v1.14.1 반영 뒤에도 두 노드 모두 `healthcheck_wrapper_current` 가 FAIL 이다 — 운영자 계정이 각 노드에서 `bash /srv/autophagy-agent-current/automation/healthcheck_probe_wrapper.sh --install <node>` 를 1회 실행한다. 명령·근거·함께 풀릴 증상은 RCB-1 소유자 조치 ①이 단독으로 소유한다.
+  ↳ 처리(2026-10-02 · 해소): 래퍼와 배포기 둘 다 닫혔다. 래퍼 — 두 노드 모두 헬스체크 틱 `healthcheck-20261002T002001Z` 의 FAIL 뒤 `T002501Z` 부터 `healthcheck probe allowlist matches the checks` 가 PASS 이고, v1.14.4(`1fc11c72`) 위임 프로브도 두 노드 `WRAPPER-PASS` 다. 주 노드 설치본은 `--print <primary-node>` 출력과 바이트가 같아 `--install` 은 무동작이고, 10-01 에 함께 보이던 `WATCHER-DRIFT-UNKNOWN`·수리 티켓 rc 126 도 사라졌다. 배포기 — 네 배포기의 산출물(`send_cost_report.py`·`poll_reminders.py`·`repair_report_consume_watch.py`·`05-skill-generation`)은 중앙 매니페스트의 `required` 행이고, 노드 판정이 「전량 일치, 할 일 없음」, 영수증의 `pending_owner_actions`·`undeclared` 가 빈 목록이다. 근거는 RCB-1 소유자 조치 「① 해소 확인」.
 - **[OWNER] 08-29~09-01 미러 동결 동안 `checkout_mirrors_origin` 프로브가 실제로 FAIL·수리 티켓을 냈는지, 그리고 이번 릴리스 뒤 `state.json` 의 `mirror_state` 가 노드에서 값을 갖는지 노드 로그로 1회 확인한다.** 리컨실러 문구 보강은 코드로 끝났고 이것은 관측 확인이다(심각도: 낮음).
   ↳ 재판정(2026-09-20, D081): PARTIAL — 기존 상태 API가 mirror_state=behind와 release-backlog를 읽었다. 보이는 시스템 저널은 09-12부터라 08-29~09-01 티켓 발생은 증명하지 못했다. 저장 카운터를 이번 릴리스의 실패 횟수로 해석하지 않는다.
 - **[OWNER] `~/.hermes/selfskill-audit/pending-overlaps.json` 의 미결 겹침(실측: `meeting-minutes-authoring`·`document-publishing` ↔ governed meeting·doctype·report)을 승격(governed 로 제출) 또는 폐기(`hermes curator archive`)로 결정한다.** 원장은 코드가 유지하고 결정만 남았다(심각도: 중).
@@ -766,7 +766,7 @@ TRACK-A(PR #125) · TRACK-BC(PR #123) · TRACK-D(PR #129)를 착지시키고 보
   ↳ 재판정(2026-09-19, D102): STILL-BLOCKED — 원래 동결·벤더·외부 의존 조건이 유지된다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 ## 수리 스윕 3차·개인 서버 대화 채널 후속 과제 (2026-08-17)
 
-완료 기능은 [개인 서버 대화 채널](기능소개/개인서버-대화-채널.md)과 [기관메일 발신자·전체 폴더·검색](기능소개/기관메일-발신자-전체폴더-검색.md), 완료 수리는 [peer trust-root 진단 분리](patch/2026-08-17-skill-gate-peer-trust-root-diagnostic.md)다.
+완료 기능은 [개인 서버 대화 채널](기능소개/개인서버-대화-채널.md)과 [기관메일 발신자·전체 폴더·검색](기능소개/기관메일-발신자-전체폴더-검색.md), 완료 수리는 peer trust-root 진단 분리다.
 
 - **Discord의 중간 진행·도구 출력 억제는 Hermes vendor 수정이 필요하다 (`t_db6a60e8`)** — repo의 protocol transport는 일반 agent turn 렌더링을 소유하지 않아 동결 경로를 우회해도 해결되지 않는다 → vendor freeze가 풀린 별도 계획에서 gateway/Discord adapter 또는 `hermes_compat` 패치와 회귀를 함께 설계한다. **현재 계획에서는 BLOCKED-freeze · 심각도: 중(대화 표면의 불필요한 내부 상태 노출)**.
 
@@ -929,7 +929,7 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
   누락이 반복 관측되면 meeting처럼 게이트웨이 플러그인 훅 주입을 검토한다. **fail-safe 폴백 ·
   심각도 낮음**.
 
-관련 기능: [메일 결과 원채널 스레드](기능소개/메일-결과-원채널-스레드.md).
+관련 기능: 메일 결과 원채널 스레드.
 
   ↳ 재판정(2026-09-19, D125): STILL-OBSERVE — 원문에 명시된 관측 조건과 재개 기준을 유지한다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 ## Hermes 무재시동 자체 업데이트로 게이트웨이 도구 계층이 죽었다 (2026-08-18)
@@ -1045,7 +1045,7 @@ healthcheck까지 구현했다.
   ↳ 재판정(2026-09-19, D142): STILL-OBSERVE — 원문에 명시된 관측 조건과 재개 기준을 유지한다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 ## 지식 계층 4단계(2026-08-22) 중 발견한 후속 과제
 
-위키 스키마 v2와 Obsidian→위키 큐레이션을 착지시키며 남은 것들이다([소개](기능소개/위키-큐레이션과-스키마-v2.md)).
+위키 스키마 v2와 Obsidian→위키 큐레이션을 착지시키며 남은 것들이다(소개).
 같은 묶음에 있던 「RAG compose 프로젝트 이름 분열」은 `compose.yaml`을 유닛과 같은 `personal_rag`로
 맞추고 두 파일을 대조하는 회귀를 걸어 해소했다.
 
@@ -1141,11 +1141,11 @@ healthcheck까지 구현했다.
   ```
 
   자리표시는 설치의 계정·홈 값으로 바꾼다. 셸·Python sudo는 허용하지 않는다. 설치 후 ops로 같은 읽기 전용 프로브를 실행해 PASS를 확인한다.
-  ↳ 처리(2026-09-06): 저장소 쪽은 PR #425로 닫혔고 노드 쪽은 **아직 OWNER 다**. 설치기가 node config 로 렌더하는 두 줄짜리 `automation/sudoers.d/autophagy-healthcheck-peer-read` 자산을 기존 설치 자산 목록에 등록해 새 노드 온보딩은 자동으로 이 권한을 받는다(계정·홈이 다른 설정에서도 렌더되는 회귀 포함). 기존 노드는 소유자가 [`peer_ignored_channels` 권한 복구](guide/operations.md#peer_ignored_channels-권한-복구)의 sudo 명령 한 번으로 그 파일만 `visudo -cf`·0440 root:root·원자 교체·digest 대조로 놓는다. 이 명령은 아직 실행되지 않았으므로 권한이 설치됐다거나 ops 프로브가 PASS 라고 말하지 않는다.
+  ↳ 처리(2026-09-06): 저장소 쪽은 PR #425로 닫혔고 노드 쪽은 **아직 OWNER 다**. 설치기가 node config 로 렌더하는 두 줄짜리 `automation/sudoers.d/autophagy-healthcheck-peer-read` 자산을 기존 설치 자산 목록에 등록해 새 노드 온보딩은 자동으로 이 권한을 받는다(계정·홈이 다른 설정에서도 렌더되는 회귀 포함). 기존 노드는 소유자가 `peer_ignored_channels` 권한 복구의 sudo 명령 한 번으로 그 파일만 `visudo -cf`·0440 root:root·원자 교체·digest 대조로 놓는다. 이 명령은 아직 실행되지 않았으므로 권한이 설치됐다거나 ops 프로브가 PASS 라고 말하지 않는다.
   ↳ 재판정(2026-09-20, D157): VERIFIED-SNAPSHOT — 실제 ops 계정에서 기존 peer 설정 프로브가 PASS였다. 필요한 입력 두 개를 읽을 수 있음을 확인했으며 sudoers 파일 전체 동일성이나 더 넓은 권한 부재의 증거는 아니다.
 - **[OBSERVE] `DEFAULT_THRESHOLD=1.3`은 64분 녹음에서 3개 군집이지만 라이프로그에는 사람 18명이 적혀 있다 → 다음 다화자 회의 녹음에서 재검증하고 실제 화자 수를 알면 `--speaker-count`를 우선한다.** 이는 상한 8 안에서 쓰기 위한 운영값이지 화자 신원·인원수 확정이 아니다(PR #405·#412). 영향: 발화 귀속·가독성, 전사 내용 손실 없음 · **심각도 낮음**.
-  앞선 원장의 "0.9 → 화자 41"과 재실행의 122개는 같은 오디오의 서로 다른 sherpa 실행 결과다. 이번 판단의 정본은 체크인된 [재실행 증적](qa/FU5/diarize-threshold-tuning.md)이며 1.20=11, 1.25/1.30/1.35=5/3/2개다.
-  ↳ 처리(2026-09-06): 해소 — 소유자가 그 64분 녹음의 화자가 **둘**이라고 확인했다(사람 18명 목록은 언급된 이름이지 화자 수 추정이 아니었고, 이전의 "미확인" 분류는 본문의 UTC 표시 오류 탓이었다). PR #422가 발화 시간 점유율로 재검증해 1.30은 54.5%/26.0%/19.5%로 세 번째 군집이 무시할 수준이 아니고, 1.35는 71.5%/28.5% 두 군집, 1.40은 하나로 합쳐졌다 — 합의한 규칙("5% 이상 두 군집을 내는 가장 작은 값")대로 `DEFAULT_THRESHOLD=1.35`, stderr 에 `DIARIZE-CLUSTERS speakers=<n> threshold=<t> turns=<n>` 진단 한 줄, speechtotext 1.2.3. 정답이 없는 117분 녹음은 1.30=5개, 1.35=2개(52.8%/47.2%)로 참고만 한다. 화자 신원 정확도를 일반화하지 않으며 화자 수를 아는 큰 회의는 `--speaker-count` 를 쓴다. [증적](qa/FU6/diarize-threshold-validation.md).
+  앞선 원장의 "0.9 → 화자 41"과 재실행의 122개는 같은 오디오의 서로 다른 sherpa 실행 결과다. 이번 판단의 정본은 체크인된 재실행 증적이며 1.20=11, 1.25/1.30/1.35=5/3/2개다.
+  ↳ 처리(2026-09-06): 해소 — 소유자가 그 64분 녹음의 화자가 **둘**이라고 확인했다(사람 18명 목록은 언급된 이름이지 화자 수 추정이 아니었고, 이전의 "미확인" 분류는 본문의 UTC 표시 오류 탓이었다). PR #422가 발화 시간 점유율로 재검증해 1.30은 54.5%/26.0%/19.5%로 세 번째 군집이 무시할 수준이 아니고, 1.35는 71.5%/28.5% 두 군집, 1.40은 하나로 합쳐졌다 — 합의한 규칙("5% 이상 두 군집을 내는 가장 작은 값")대로 `DEFAULT_THRESHOLD=1.35`, stderr 에 `DIARIZE-CLUSTERS speakers=<n> threshold=<t> turns=<n>` 진단 한 줄, speechtotext 1.2.3. 정답이 없는 117분 녹음은 1.30=5개, 1.35=2개(52.8%/47.2%)로 참고만 한다. 화자 신원 정확도를 일반화하지 않으며 화자 수를 아는 큰 회의는 `--speaker-count` 를 쓴다. 증적.
 
   ↳ 재판정(2026-09-19, D158): RESOLVED-SOURCE — 소스 수준 해소 근거를 확인했으며 노드 반영은 별도다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 # 후속 과제 스윕 6 — 소유자·관측 인계
@@ -1305,7 +1305,7 @@ healthcheck까지 구현했다.
   **영향: 같은 종류의 root 가정이 또 새어 나갈 수 있음 · 동작은 정상 · 심각도 중**.
   ↳ 처리(2026-09-19 · 해소): PR #507(fe-e2e-nonroot, 머지 `6b4ff9bb1`). `run.sh --operator NAME` 이 계정 생성 · config 렌더 · summary 필드를 맡는다. 증적 `fe-e2e-nonroot/.omo/evidence/kfx/fe-e2e-nonroot/red.txt`(argv 회귀 2 failed / 2 passed) → `green.txt`(4 passed) · `nonroot.txt`. 주 세션이 `--operator ops2 --stub-hermes` 로 컨테이너를 다시 돌려 `PROBE-STATE` ops2 소유 0755 · `PROBE-CONVERGED: inspect_probe=True` · `SUDOERS-VERIFIED` 0440 을 읽었다. 최종 rc=1 은 서비스 없는 컨테이너의 문서화된 healthcheck 경계이지 프로브 자산 실패가 아니다.
 
-증적: [docs/qa/INSTALL-TUI/12-probe-asset-nonroot-operator.txt](qa/INSTALL-TUI/12-probe-asset-nonroot-operator.txt).
+증적: docs/qa/INSTALL-TUI/12-probe-asset-nonroot-operator.txt.
 
 ## 문서 검토 안내의 전송 경계 (2026-09-11)
 
@@ -1426,7 +1426,7 @@ doctype·proposal 검토 호출 시점에는 Drive URL이 전달되지 않으므
   ↳ 처리(2026-09-05): 해소 — PR #414의 `PLAUD_SYNC_MIN_DURATION_MS`(기본 5000) 미만은 발견 시 skip(저널만, 레코드·카드 없음)한다. 이미 `transcribing`인 짧은 녹음은 다음 처리에서 `abandoned`로 종결한다.
   ↳ 재판정(2026-09-19, D171): RESOLVED-SOURCE — 소스 수준 해소 근거를 확인했으며 노드 반영은 별도다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 - **화자 분리가 64분 녹음에서 화자1~41 을 만들고 전부 `미상`이다(과분할)** — 전사 본문은 온전하지만 범례 한 줄이 40개 항목이고 블록 헤더의 화자 번호가 사실상 무의미하다 → sherpa-onnx 클러스터링 임계값·최대 화자 수(`SPEECHTOTEXT_DIARIZE_*`)를 실측 녹음으로 조정하거나 화자 수 상한을 넘으면 범례를 접는다. 심각도 낮음(내용 손실 없음, 가독성).
-  ↳ 처리(2026-09-05): 해소 — PR #405의 `SPEECHTOTEXT_DIARIZE_MAX_SPEAKERS`(기본 8) 초과는 `DIARIZE-OVERSEGMENTED`로 화자 배정만 fail-soft한다. PR #412는 노드 실측으로 `DEFAULT_THRESHOLD`를 0.9→1.3으로 조정했다(재실행 0.9=122, 1.20=11, 1.25/1.30/1.35=5/3/2개). [증적](qa/FU5/diarize-threshold-tuning.md); 실제 화자 수 검증과 옛 41개 관측의 차이는 위 새 OBSERVE에 남겼다.
+  ↳ 처리(2026-09-05): 해소 — PR #405의 `SPEECHTOTEXT_DIARIZE_MAX_SPEAKERS`(기본 8) 초과는 `DIARIZE-OVERSEGMENTED`로 화자 배정만 fail-soft한다. PR #412는 노드 실측으로 `DEFAULT_THRESHOLD`를 0.9→1.3으로 조정했다(재실행 0.9=122, 1.20=11, 1.25/1.30/1.35=5/3/2개). 증적; 실제 화자 수 검증과 옛 41개 관측의 차이는 위 새 OBSERVE에 남겼다.
   ↳ 재판정(2026-09-19, D172): STILL-OBSERVE — 원문에 명시된 관측 조건과 재개 기준을 유지한다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 - **Plaud 요약이 없는 녹음의 노트 `## 요약` 이 `- (요약 없음)` 이다** — v2 양식은 Plaud 요약을 그대로 싣는 설계라 로컬 전사만 있는 녹음은 요약 절이 빈다(9/5 실측 279b84). 한눈에·결정 · 할 일은 로컬 전사에서 추출되므로 노트는 쓸 만하다 → 로컬 전사에서 요약도 같은 추출기로 만들지(LLM 호출 1회 추가, 민감도 게이트 동일)는 정책 판단. 심각도 낮음.
   ↳ 처리(2026-09-05): 해소 — PR #414의 `prompts/lifelog-extraction-v2.md`가 기존 구조화 추출과 **같은 LLM 호출**에서 `summary`를 받는다(추가 호출 0). Plaud 요약이 있으면 그것을 우선하며 기존 민감도 게이트를 유지한다.
@@ -1839,7 +1839,7 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
   ↳ 재판정(2026-09-19, D221): OWNER-DECISION — 소유자의 내용·보존·권한 선택이 선행한다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 ## 수리 스윕 3차·개인 서버 대화 채널 후속 과제 (2026-08-17)
 
-완료 기능은 [개인 서버 대화 채널](기능소개/개인서버-대화-채널.md)과 [기관메일 발신자·전체 폴더·검색](기능소개/기관메일-발신자-전체폴더-검색.md), 완료 수리는 [peer trust-root 진단 분리](patch/2026-08-17-skill-gate-peer-trust-root-diagnostic.md)다.
+완료 기능은 [개인 서버 대화 채널](기능소개/개인서버-대화-채널.md)과 [기관메일 발신자·전체 폴더·검색](기능소개/기관메일-발신자-전체폴더-검색.md), 완료 수리는 peer trust-root 진단 분리다.
 
 - **RAG healthcheck의 일시 실패 원인을 귀속할 당시 관측치가 없다 (`t_029a7e08`)** — 같은 tick에서 embedding·Qdrant가 실패하고 5분 뒤 회복했지만 probe별 rc·latency·SSH/HTTP 구분과 당시 서비스 로그가 보존되지 않아 transport·서비스·자원 중 하나를 고를 수 없다 → 비공개 런타임 증적에 probe별 원인·시간을 먼저 남긴 뒤 재현된 원인에만 retry·timeout·서비스 임계값을 적용한다. **현재 서비스 정상·추측성 수정 금지 · 심각도: 중(재발 원인 미확정)**.
   [해소 확인 2026-08-25] 프로브별 rc·소요 ms·transport/service 경계를 비밀 없이 기록하는 `automation/healthcheck_probe_evidence.sh` 추가(기록 실패가 판정·종료코드를 바꾸지 않음) — `0925c9f2`
@@ -2012,7 +2012,7 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
   ↳ 재판정(2026-09-19, D240): RESOLVED-SOURCE — 소스 수준 해소 근거를 확인했으며 노드 반영은 별도다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 ## 지식 계층 4단계(2026-08-22) 중 발견한 후속 과제
 
-위키 스키마 v2와 Obsidian→위키 큐레이션을 착지시키며 남은 것들이다([소개](기능소개/위키-큐레이션과-스키마-v2.md)).
+위키 스키마 v2와 Obsidian→위키 큐레이션을 착지시키며 남은 것들이다(소개).
 같은 묶음에 있던 「RAG compose 프로젝트 이름 분열」은 `compose.yaml`을 유닛과 같은 `personal_rag`로
 맞추고 두 파일을 대조하는 회귀를 걸어 해소했다.
 
@@ -2085,7 +2085,7 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
   (`test_no_stale_entries_below_the_ceiling` 이 죽은 행을 결함으로 본다). 선언만 옮겨
   conformance 인벤토리가 묶는 모듈은 그대로다 — `8d325dbd`
 
-관련 기능: [todo 승인 후 자동 등록](기능소개/todo-승인-후-자동-등록.md).
+관련 기능: todo 승인 후 자동 등록.
 
   ↳ 재판정(2026-09-19, D250): HISTORY-UNVERIFIED — 과거 완료 기록은 보존하되 현재 상태를 재검증했다고 주장하지 않는다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 ## 회의록 과제 양식·Action Item 데이터베이스 중 남긴 것 (2026-08-27)
@@ -2504,7 +2504,7 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
   **영향: Hermes·Discord 뒤 타이머·최종 healthcheck 완주 근거가 아직 없음 · 심각도 낮음**.
   ↳ 처리(2026-09-08): `--stub-hermes` 하네스의 상한은 `discord-readiness`다. Hermes와 토큰이 있는 실제 호스트에서만 그 경계 뒤의 완주를 관측한다(OBSERVE).
 
-증적: [docs/qa/INSTALL-TUI/](qa/INSTALL-TUI/) · [systemd 하네스](../tests/e2e/install/systemd_container/README.md).
+증적: docs/qa/INSTALL-TUI/ · [systemd 하네스](../tests/e2e/install/systemd_container/README.md).
 
   ↳ 재판정(2026-09-19, D302): STILL-OBSERVE — 원문에 명시된 관측 조건과 재개 기준을 유지한다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 ## 라이프로그 전사·화자 품질 교정 착지 후 남긴 것 (2026-09-06)
@@ -2693,7 +2693,7 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
   **영향: 현재 도달 불가 · 동작은 정상 · 심각도 하**.
   ↳ 처리(2026-09-09): 해소 — `executor.py` 가 그 호출만 `except SystemExit` 로 감싸 `owner_actions.discord_usage_refused` 의 `USAGE-REFUSED` FAIL 을 낸다. **종료 상태를 판정표에 넣지 않은 것이 요점**이다: `SystemExit(2)` 와 토큰 부재의 rc=2 는 같은 숫자라, 그대로 매핑했으면 "설치기가 만든 명령이 틀렸다" 가 "소유자의 토큰이 없다"(WARN)로 둔갑해 설치가 거짓 이야기 위에서 계속 갔을 것이다. 회귀는 `tests/unit/test_install_token_absent.py -k usage` 가 그 오분류를 직접 금지한다.
 
-증적: [docs/qa/OWNER-NOTICE-PROBE/01-probe-surface.txt](qa/OWNER-NOTICE-PROBE/01-probe-surface.txt).
+증적: docs/qa/OWNER-NOTICE-PROBE/01-probe-surface.txt.
 
   ↳ 재판정(2026-09-19, D326): RESOLVED-SOURCE — 소스 수준 해소 근거를 확인했으며 노드 반영은 별도다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
 ## 소유자 통지 자격증명 프로브가 남긴 소유자 항목 (2026-09-09 · 소유자)
@@ -2708,7 +2708,7 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
 
 
   ↳ 재판정(2026-09-19, D327): NODE-VERIFY — 노드·외부 상태 확인이 선행하며 현재 실측은 미완이다. 개별 근거·미결 조건은 재판정 원장의 같은 ID에 보존한다.
-  ↳ 처리(2026-10-02 · 해소): 래퍼 재생성은 끝났다 — v1.14.4(`1fc11c72`)에서 두 노드 래퍼의 입력 지문이 현재 체크 목록에서 계산한 값과 같고(`WRAPPER-PASS`), `healthcheck probe allowlist matches the checks` 는 10-02 `T002501Z` 틱부터 두 노드 모두 PASS 다. `~/.hermes/repair/` 정리는 이 확인의 범위 밖이다. 근거는 [RCB-1 소유자 조치](qa/RCB-1/owner-actions.md) 「① 해소 확인」.
+  ↳ 처리(2026-10-02 · 해소): 래퍼 재생성은 끝났다 — v1.14.4(`1fc11c72`)에서 두 노드 래퍼의 입력 지문이 현재 체크 목록에서 계산한 값과 같고(`WRAPPER-PASS`), `healthcheck probe allowlist matches the checks` 는 10-02 `T002501Z` 틱부터 두 노드 모두 PASS 다. `~/.hermes/repair/` 정리는 이 확인의 범위 밖이다. 근거는 RCB-1 소유자 조치 「① 해소 확인」.
 ## 수리 티켓 유실 사고 수정 중 발견한 인접 결함 (2026-09-09)
 
 > [이관 2026-09-09 · 해소] 설계 판단을 요구한 1건이 같은 날 닫혔다. 아래는 그때의 원문이고 `↳ 처리` 줄이 실제 결정이다.
@@ -2782,9 +2782,9 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
 발신자 검사의 교훈: todo 38 초반의 모양 열거 대신, 현재는 알려진 발신자가 지나가는 모든 subscript에 하나의 값 기반 인증 조건을 적용한다.
 불리언·실수·슬라이스·음수 인덱스의 누락을 남은 결함으로 다시 적지 않는다. 위 iterator 반환값 공백과
 발신자 단서 자체가 없는 동적 경계는 다르며, 후자는 [보류 원장](follow-ups-deferred.md#소유자-메시지-계약-착지-후-남긴-것-2026-09-12)에 있다.
-근거: [해시 감사](qa/OMUX/hash-binding-audit.md), [계약·파사드·분할기·검사 코드 대조와 재현 증적](../.omo/evidence/owner-message-ux/task-30.txt).
+근거: 해시 감사, 계약·파사드·분할기·검사 코드 대조와 재현 증적.
 
-근거: [해시 감사 CSV](qa/OMUX/hash-binding-audit.csv), [코드 대조·현재 베이스 재현 증적](../.omo/evidence/owner-message-ux/task-30.txt).
+근거: 해시 감사 CSV, 코드 대조·현재 베이스 재현 증적.
 분할기 통합·문서 링크 가드·iterator 전파·lease 오류·footer·publish 접두부 6건은 2026-09-19 에 위로 옮겨 왔다(각 불릿의 `↳` 줄이 처리).
 
 ## 캘린더 카드 누락 백스톱과 통지 라우팅 착지 후 남긴 것 (2026-09-10)
@@ -2836,7 +2836,7 @@ runtime-package 프로브의 `cron/` 오탐을 고쳤다. 그 과정에서 드�
 
 ## 제안서 compose 중단 수리 후 남긴 것 (2026-09-29 · 동결·벤더)
 
-> compose 재개 캐시([소개](기능소개/제안서-compose-중단-재개.md))로 이제 compose 를 다시 실행하면 이어서 끝낸다. 하지만 끊기는 원인 자체는 이 저장소가 지금 고칠 수 없다.
+> compose 재개 캐시(소개)로 이제 compose 를 다시 실행하면 이어서 끝낸다. 하지만 끊기는 원인 자체는 이 저장소가 지금 고칠 수 없다.
 
 - **릴리스 수렴이 진행 중인 에이전트 작업을 끊는다** — 2분 리컨실러는 새 릴리스로 수렴하면 무조건 `autophagy-gateway-pair restart` 를 부른다. Hermes 는 종료할 때 도구 자식 프로세스를 죽이고(`killed 1 tool subprocess(es)`), 유닛도 `KillMode=mixed` 라 남은 것까지 정리된다. 턴은 끝났지만 백그라운드 도구가 도는 상태는 drain 이 세지 않는다(`active_at_start=0`) → 배포기 동결이 풀리면, 재시작 전에 agent 게이트웨이의 도구 자식 프로세스를 보고 유휴가 될 때까지(상한을 두고) 미루는 방안을 검토한다. **BLOCKED(배포기 수정 동결) · 영향: 수 분 넘게 도는 모든 백그라운드 도구 작업 · 심각도 중**.
 - **재시작 뒤 세션이 스스로 이어가지 않는다** — Hermes 는 재시작 때 백그라운드 프로세스 추적과 `notify_on_complete` 약속을 잃어 완료 알림이 오지 않는다. 소유자가 "계속"이라고 말해야 compose 재실행이 일어난다 → Hermes upstream 에서 재시작 전후 백그라운드 작업 인계를 지원하면 채택한다. **BLOCKED(벤더) · 영향: 소유자 재지시 1회 · 심각도 낮음**.

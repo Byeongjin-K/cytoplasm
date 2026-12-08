@@ -251,7 +251,7 @@ PR #413은 동시 `--apply` 회귀의 release FIFO를 O_RDWR로 유지해 CI 경
 불릿은 지우지 않고 원 헤딩·본문 그대로 [follow-ups-deferred.md](follow-ups-deferred.md) 에 옮겨 `↳ 처리(2026-09-06)` 줄에 PR 근거를 붙였다.
 스윕 5가 남긴 OWNER(peer 읽기 권한)는 PR #425로 저장소 쪽 설치 자산이 갖춰졌지만 기존 노드 설치는 소유자의 sudo 한 번이 아직 남아 OWNER 그대로이고, OBSERVE(화자 임계값)는 PR #422가 두 화자 확인 녹음으로 1.35를 검증해 닫았다.
 기존 불릿 없이 발견한 결함 1건은 PR #424로 고쳤다 — 로컬 전사 노트 본문이 오프셋 없는 `get_file` UTC 를 현지 시각처럼 찍던 것. 이미 vault 에 쓰인 노트 3건의 보정은 OWNER 로 남겼다.
-배포 관측 2건(deploy.sh 종료 코드와 최종 프로브의 불일치, 미선언 홈 산출물)은 보류 문서의 스윕 6 헤딩 아래 OWNER·OBSERVE 로 기록했다. 저장소에서 지금 손댈 열린 건은 없다. 증적: [docs/qa/FU6/summary.md](qa/FU6/summary.md).
+배포 관측 2건(deploy.sh 종료 코드와 최종 프로브의 불일치, 미선언 홈 산출물)은 보류 문서의 스윕 6 헤딩 아래 OWNER·OBSERVE 로 기록했다. 저장소에서 지금 손댈 열린 건은 없다. 증적: docs/qa/FU6/summary.md.
 
 ## 2026-09-08 전수 처리 (후속 과제 스윕 7)
 
@@ -385,7 +385,7 @@ v1.9.2 배포 영수증이 proposal 마운트 후 스모크 실패를 덮은 것
 
 ## ASR 후보 평가 후 남긴 것 (2026-09-22)
 
-- **용어집 힌트가 whisper 에 닿지 않는다** — 로컬 전사는 `-mc 0`(`SPEECHTOTEXT_WHISPER_CONTEXT` 기본)으로 돌고 whisper.cpp 는 `n_max_text_ctx > 0` 일 때만 prompt 를 붙여 `--prompt` 가 통째로 버려진다(힌트 유무 출력 바이트 동일, [STS2](qa/STS2/summary.md)). `--carry-initial-prompt`+`-mc 64` 로 강제하면 대리 기준 CER 14.2→19.2%(삭제 급증) → 소유자 교정 정답 3건 이상으로 다시 재서 힌트 경로를 걷어 낼지(문서·`asr_fingerprint` 정리) carry 로 살릴지 정한다. **영향: 없는 기능을 있다고 적은 문서 · 전사 결과 불변 · 심각도 중**.
+- **용어집 힌트가 whisper 에 닿지 않는다** — 로컬 전사는 `-mc 0`(`SPEECHTOTEXT_WHISPER_CONTEXT` 기본)으로 돌고 whisper.cpp 는 `n_max_text_ctx > 0` 일 때만 prompt 를 붙여 `--prompt` 가 통째로 버려진다(힌트 유무 출력 바이트 동일, STS2). `--carry-initial-prompt`+`-mc 64` 로 강제하면 대리 기준 CER 14.2→19.2%(삭제 급증) → 소유자 교정 정답 3건 이상으로 다시 재서 힌트 경로를 걷어 낼지(문서·`asr_fingerprint` 정리) carry 로 살릴지 정한다. **영향: 없는 기능을 있다고 적은 문서 · 전사 결과 불변 · 심각도 중**.
 
 ## doctor 착지 후 남긴 것 (2026-09-29)
 
@@ -410,7 +410,7 @@ v1.9.2 배포 영수증이 proposal 마운트 후 스모크 실패를 덮은 것
 
 - **v2 행(cron 등록·게이트웨이 세대·v2 file)은 상시 헬스체크가 보지 않고 릴리스 때만 판정한다** — 중앙 표에 투영되지 않으므로(`deploy_receipt.JUDGED_AT_RELEASE_ONLY`) 릴리스 사이에 손으로 바뀐 cron 주기나 낡은 게이트웨이 세대는 다음 릴리스까지 드러나지 않는다 → 상시 프로브를 더하는 별도 설계를 한다(중앙 표 바이트가 허용 목록 지문에 들어가므로 소유자의 허용 목록 재설치가 따른다). **영향: 탐지 지연만 · 릴리스마다 재판정된다 · 심각도 낮음**.
 - **기관메일 로그인 페이지 열기 타임아웃 34회의 원인이 확인되지 않았다** — 노드 쪽 원인은 배제됐다 → 재발하면 그 실행의 세션 로그를 수집해 원인을 가린다. **영향: 그 시간대 발송 지연 · 승인·안전 불변식 무관 · 심각도 낮음**.
-  - ↳ [해소 2026-10-02] 원인은 `agent-browser open` 의 25초 동작 제한이었다 — 노드에서 mailon.kr 열기가 5~23초 걸리다 6회 중 3회 27초에 `Operation timed out` 으로 끊겼고, 그때도 브라우저는 `/integrated/login` 에 있었으며 로그인 폼은 6회 모두 렌더됐다. `AGENT_BROWSER_DEFAULT_TIMEOUT` 은 이 제한을 바꾸지 못했다. `mailon/login.py` 의 `_open_login_page` 가 그 시간 초과 하나만, 로그인 경로에 도달한 경우에만 견딘다(회귀 `tests/unit/test_mailon_login_open_timeout.py`). [소개](기능소개/기관메일-로그인-페이지-열기-시간초과.md)
+  - ↳ [해소 2026-10-02] 원인은 `agent-browser open` 의 25초 동작 제한이었다 — 노드에서 mailon.kr 열기가 5~23초 걸리다 6회 중 3회 27초에 `Operation timed out` 으로 끊겼고, 그때도 브라우저는 `/integrated/login` 에 있었으며 로그인 폼은 6회 모두 렌더됐다. `AGENT_BROWSER_DEFAULT_TIMEOUT` 은 이 제한을 바꾸지 못했다. `mailon/login.py` 의 `_open_login_page` 가 그 시간 초과 하나만, 로그인 경로에 도달한 경우에만 견딘다(회귀 `tests/unit/test_mailon_login_open_timeout.py`). 소개
 - **vendor mailon 오프라인 시험 `test_login_flow_calls_in_order` 가 main 에서 실패한다** — 제출 뒤 대기를 `wait_url` 로 하던 옛 흐름을 기대하는데 `410dcc53` 이 그 대기를 경로 판정으로 바꿨다. 이 시험은 `pytest tests/unit` 밖이라 CI 가 보지 않고, vendor 의존성(`pyotp` 등)을 갖춘 venv 에서만 돈다 → 시험을 현재 로그인 판정에 맞추고 vendor 시험을 CI 에 넣을지 정한다. **영향: 시험 하나가 낡음 · 동작 무관 · 심각도 낮음**.
 - **[소유자 결정] `mail-triage-repair-daily` 는 저장소 밖에서 등록된 에이전트 모드 잡이다** — 선언에 없어 릴리스가 주기·대상을 수렴시키지 않고 `converge_cron` 도 에이전트 모드 잡은 건드리지 않는다 → 선언해 저장소가 소유할지, 없앨지 소유자가 정한다. **영향: 저장소 밖 잡 하나 · 심각도 낮음**. → **해소(2026-10-18, N1)**: 형 지시(10/18 01:33 KST "사이토플라즘의 도리 이전 작업도 계속해줘")에 따른 PLAN N1 (a)로 `skills/mail/scripts/mail_digest_repair_watch.py` no-agent 워처 + `runner=systemd` 선언으로 저장소가 소유한다. 노드의 옛 잡은 수렴기가 일시정지한다([소개](기능소개/정기-작업-사용자-타이머-이전.md)).
 - **외부효과 승인 로그 기본 경로가 관측 미러를 가리킨다** — 기존 스킬 게이트(mail·calendar·budget·todo 등)의 승인 로그 기본값은 `/srv/autophagy-agents/logs/approvals.jsonl` 이다. Hermes 전용 도구 호출 게이트·플러그인은 은퇴했지만 과거 카드의 해시·소유자를 확인하는 `automation/interop/effect_approval.py`와 저장된 할 일 카드 배수는 이 기록을 사용한다. 미러는 단방향 관측소라 런타임 쓰기 자리로 맞지 않는다 → 체크아웃 밖 경로로 옮길 때 기록하는 쪽·남은 읽는 쪽·기존 기록을 **함께** 옮긴다. 새 계정 내부 쓰기에 승인 로그나 카드를 요구하지 않는다. **영향: 과거 카드 승인 기록 호환 — 이관을 잘못하면 승인된 외부효과가 막힌다 · 현재 동작 정상 · 심각도 낮음**.

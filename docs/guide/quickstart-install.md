@@ -183,8 +183,8 @@ Discord 봇, 승인 채널, Google 동의 — 을 하나씩 확인·안내한다
 
 ## 8. 검증된 범위
 
-마법사·프로필 증적은 [`docs/qa/INSTALL-TUI/`](../qa/INSTALL-TUI/), 기존 셸 래퍼
-증적은 [`docs/qa/W-F2.5-E/`](../qa/W-F2.5-E/quickstart-wrapper.md)에 있다.
+마법사·프로필 증적은 `docs/qa/INSTALL-TUI/`, 기존 셸 래퍼
+증적은 `docs/qa/W-F2.5-E/`에 있다.
 
 - **마법사·프로필** — 질문으로 config 생성, 실제 dry-run 출력 집계, `n` 입력 시 rc 3·
   sudo 0회, 터미널 없음·모르는 `--profile`·읽을 수 없는 키의 명시적 거부를 확인했다.

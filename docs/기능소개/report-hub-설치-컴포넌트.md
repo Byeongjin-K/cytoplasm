@@ -57,7 +57,7 @@ RAG 항목은 원격 감시 선언이다.
   `plan.py`, `state.py`, `apply.py`.
 - 설정·기존 수동 배포: 보고 허브 운영 가이드.
 - 회귀: `tests/unit/test_install_report_hub_component.py`.
-- 실측: [11-report-hub-component-container.txt](../qa/INSTALL-TUI/11-report-hub-component-container.txt).
+- 실측: 11-report-hub-component-container.txt.
   특권 systemd 컨테이너의 실제 ops 매니저에서 두 유닛 `enabled`, 소유권·모드·링크,
   실제 상태 기반 재실행 변경 0개와 오타 거부를 확인했다. 토큰·인증정보는 넣지 않았으며
   active·HTTP 401·Hermes/Discord 이후 전체 설치 완주는 검증 범위 밖이다.
