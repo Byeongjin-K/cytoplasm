@@ -172,9 +172,14 @@ Check ($log -notmatch "ParserError|Missing '\)'") "split line, wrong fingerprint
 Check ($log -match "CYTO-WINDOWS-FINGERPRINT-MISMATCH") "split line, wrong fingerprint: the whole script ran up to the fingerprint check"
 Check ((WholeScriptRuns "install-split-wrong-fingerprint.log") -eq 1) "split line, wrong fingerprint: README's line re-ran exactly once"
 
-Write-Host "== S1: install through iex, as README's line"
-$code = Installer "install.log" @{ CYTO_REPO = $origin; CYTO_TRUST_KEY = "$key.pub"; CYTO_EXPECT_FINGERPRINT = $fp; CYTO_OWNER_CALL = "boss" }
+Write-Host "== S1: install through iex, as README's line, in a window 48 columns wide"
+# Windows PowerShell 5.1's Out-String wraps at the window's width, and git's good-signature line comes back through 2>&1
+# as an error record that wraps with it: at about 48 columns every signed tag was skipped. The runner's window has no width
+# to set, so a default for Out-String's -Width stands in for the narrow window inside the inner powershell.
+$narrow = 'powershell -ExecutionPolicy Bypass -c "`$PSDefaultParameterValues[''Out-String:Width''] = 48; irm ' + $url + ' | iex"'
+$code = Installer "install.log" @{ CYTO_REPO = $origin; CYTO_TRUST_KEY = "$key.pub"; CYTO_EXPECT_FINGERPRINT = $fp; CYTO_OWNER_CALL = "boss" } $narrow
 $log = Get-Content (Join-Path $Evidence "install.log") -Raw
+Check ($log -notmatch "CYTO-UNSIGNED-SKIP") "install: the signed tag is not skipped in a 48-column window"
 Check ($code -eq 0) "install exits 0"
 Check ($log -match "CYTO-RELEASE v900\.0\.0 \(signature checked\)") "install: newest signed tag v900.0.0 chosen before any clone code ran"
 Check ($log -match "CYTO-UPDATED v900\.0\.0 rc=0") "install: automation.install.update finished"
