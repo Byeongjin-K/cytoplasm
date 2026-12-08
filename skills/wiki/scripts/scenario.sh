@@ -10,6 +10,9 @@
 # the fixture vault must be byte-identical before and after every consult).
 # No network calls, DUMMY secret only.
 set -euo pipefail
+# Output checks read a captured string through a here-string (grep -q P <<<"$x"), never a pipe into grep -q:
+# grep -q exits at its first match, the writer still holding bytes then dies of SIGPIPE (python: BrokenPipeError,
+# exit 1) and pipefail turns a found match into a failure. It failed PR #282's first CI run that way.
 
 fail() { printf 'SCENARIO-FAIL %s\n' "$1" >&2; exit 1; }
 
@@ -62,8 +65,8 @@ bad_out="$(cli draft --title "" --tags "ok" --body "x" --channel-id 999000000000
 bad_rc=$?
 set -e
 [[ "$bad_rc" -eq 2 ]] || fail "schema violation not rejected with exit 2 (rc=$bad_rc)"
-printf '%s' "$bad_out" | grep -q "SCHEMA-REJECTED" || fail "rejection lacks SCHEMA-REJECTED marker"
-printf '%s' "$bad_out" | grep -q "frontmatter 스키마 안내" || fail "rejection lacks schema guidance"
+grep -q "SCHEMA-REJECTED" <<<"$bad_out" || fail "rejection lacks SCHEMA-REJECTED marker"
+grep -q "frontmatter 스키마 안내" <<<"$bad_out" || fail "rejection lacks schema guidance"
 
 printf '%s\n' '---' 'title: "bad"' 'oops: 1' '---' 'body' > "$work/bad-note.md"
 if cli validate --file "$work/bad-note.md" >/dev/null 2>&1; then
@@ -118,8 +121,8 @@ PY
 
   cli sign --draft "$draft_id" --out "$work/ok.json" \
     --user-id "$test_owner" --channel-id 999000000000000031 >/dev/null
-  cli confirm --draft "$draft_id" --injection-file "$work/ok.json" \
-    | grep -q '^SAVED ' || fail "signed confirm did not save"
+  grep -q '^SAVED ' <<<"$(cli confirm --draft "$draft_id" --injection-file "$work/ok.json")" \
+    || fail "signed confirm did not save"
   saved_note="$WIKI_ROOT/게이트-테스트-노트.md"
   [[ -f "$saved_note" ]] || fail "note file absent after confirmed save"
   cli validate --file "$saved_note" >/dev/null || fail "saved note failed schema validation"
@@ -147,12 +150,12 @@ MD
   twin_id="$(printf '%s\n' "$twin_out" | sed -n 's/^DRAFT-CREATED id=\([0-9a-f]*\) .*/\1/p')"
   [[ -n "$twin_id" ]] || fail "twin draft id missing from output"
   persist_e2e_binding "$twin_id"
-  if printf '%s' "$twin_out" | grep -q 'TEMPLATE-WARN'; then
+  if grep -q 'TEMPLATE-WARN' <<<"$twin_out"; then
     fail "complete decision template unexpectedly warned"
   fi
   sign_reaction "$twin_id" "$work/twin-approve.json" "✅"
-  cli confirm --draft "$twin_id" --injection-file "$work/twin-approve.json" \
-    | grep -q '^SAVED ' || fail "twin ✅ reaction injection did not save"
+  grep -q '^SAVED ' <<<"$(cli confirm --draft "$twin_id" --injection-file "$work/twin-approve.json")" \
+    || fail "twin ✅ reaction injection did not save"
   twin_note="$WIKI_ROOT/twin-decision-note.md"
   [[ -f "$twin_note" ]] || fail "twin note absent after ✅ reaction save"
   grep -q '^kind: decision$' "$twin_note" || fail "saved twin note lacks kind"
@@ -170,8 +173,8 @@ MD
   [[ -n "$princ_id" ]] || fail "stated principle draft id missing from output"
   persist_e2e_binding "$princ_id"
   sign_reaction "$princ_id" "$work/princ-approve.json" "✅"
-  cli confirm --draft "$princ_id" --injection-file "$work/princ-approve.json" \
-    | grep -q '^SAVED ' || fail "stated principle ✅ reaction injection did not save"
+  grep -q '^SAVED ' <<<"$(cli confirm --draft "$princ_id" --injection-file "$work/princ-approve.json")" \
+    || fail "stated principle ✅ reaction injection did not save"
   princ_note="$WIKI_ROOT/twin-principle-note.md"
   [[ -f "$princ_note" ]] || fail "stated principle note absent after ✅ reaction save"
   grep -q '^kind: principle$' "$princ_note" || fail "stated principle note lacks kind"
@@ -197,7 +200,7 @@ MD
   cancel_rc=$?
   set -e
   [[ "$cancel_rc" -eq 1 ]] || fail "⛔ injection did not cancel with exit 1 (rc=$cancel_rc)"
-  printf '%s' "$cancel_out" | grep -q '취소' || fail "⛔ cancel refusal message missing"
+  grep -q '취소' <<<"$cancel_out" || fail "⛔ cancel refusal message missing"
   [[ ! -f "$WIKI_ROOT/twin-cancel-note.md" ]] || fail "⛔-cancelled draft wrote a note"
   cli discard --draft "$twin2_id" >/dev/null  # mirror resolve_reaction: ⛔ discards the draft
   if cli confirm --draft "$twin2_id" --injection-file "$work/twin2-approve.json" >/dev/null 2>&1; then
@@ -231,12 +234,12 @@ links: []
 ---
 beta body
 MD
-cli query QUERYTOKEN | grep -q 'slug=alpha-note' || fail "query round-trip missed alpha-note"
-cli query nothing-matches-this | grep -q 'hits=0' || fail "query false positive"
-cli backlinks beta-note | grep -q 'slug=alpha-note' || fail "backlinks missed alpha-note -> beta-note"
+grep -q 'slug=alpha-note' <<<"$(cli query QUERYTOKEN)" || fail "query round-trip missed alpha-note"
+grep -q 'hits=0' <<<"$(cli query nothing-matches-this)" || fail "query false positive"
+grep -q 'slug=alpha-note' <<<"$(cli backlinks beta-note)" || fail "backlinks missed alpha-note -> beta-note"
 cleanup_out="$(cli cleanup-suggest)"
-printf '%s' "$cleanup_out" | grep -q 'STALE alpha-note' || fail "cleanup: stale suggestion missing"
-printf '%s' "$cleanup_out" | grep -q 'UNTAGGED beta-note' || fail "cleanup: untagged suggestion missing"
+grep -q 'STALE alpha-note' <<<"$cleanup_out" || fail "cleanup: stale suggestion missing"
+grep -q 'UNTAGGED beta-note' <<<"$cleanup_out" || fail "cleanup: untagged suggestion missing"
 
 # --- 6) twin bad-enum draft → exit 2 SCHEMA-REJECTED, nothing written -------
 drafts_before="$(find "$WIKI_GATE_DIR/drafts" -type f 2>/dev/null | wc -l)"
@@ -248,8 +251,8 @@ twin_bad="$(cli draft --title "트윈 배드 에넘" --slug twin-bad-enum --tags
 twin_bad_rc=$?
 set -e
 [[ "$twin_bad_rc" -eq 2 ]] || fail "bad twin enum not rejected with exit 2 (rc=$twin_bad_rc)"
-printf '%s' "$twin_bad" | grep -q "SCHEMA-REJECTED" || fail "twin enum rejection lacks SCHEMA-REJECTED marker"
-printf '%s' "$twin_bad" | grep -q "authority" || fail "twin enum rejection lacks authority guidance"
+grep -q "SCHEMA-REJECTED" <<<"$twin_bad" || fail "twin enum rejection lacks SCHEMA-REJECTED marker"
+grep -q "authority" <<<"$twin_bad" || fail "twin enum rejection lacks authority guidance"
 [[ "$(find "$WIKI_GATE_DIR/drafts" -type f 2>/dev/null | wc -l)" -eq "$drafts_before" ]] \
   || fail "rejected twin draft left a draft record"
 [[ "$(find "$WIKI_ROOT" -type f 2>/dev/null | wc -l)" -eq "$notes_before" ]] \
@@ -282,7 +285,7 @@ seed
 seed
 MD
 cli validate --file "$WIKI_ROOT/gamma-decision.md" >/dev/null || fail "gamma twin fixture failed validation"
-cli cleanup-suggest | grep -q 'REVIEW-EXPIRED gamma-decision' \
+grep -q 'REVIEW-EXPIRED gamma-decision' <<<"$(cli cleanup-suggest)" \
   || fail "cleanup: REVIEW-EXPIRED suggestion missing"
 
 # --- 8) twin_consult read-only proof: ranked verdicts, vault byte-identical -
