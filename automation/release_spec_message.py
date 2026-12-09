@@ -195,8 +195,12 @@ def render_v5(spec: ReleaseView, *, bundle_names: str) -> str:
         raise EnvelopeUnavailable("release owner envelope cannot render") from error
 
 
-def approval_surface_lines(spec: ReleaseView) -> list[str]:
-    """Approval-relevant switch notices shared by frozen v6 and new v7 cards."""
+def approval_surface_lines(spec: ReleaseView, *, frozen_v6: bool = False) -> list[str]:
+    """Approval-relevant switch notices shared by frozen v6 and new v7 cards.
+
+    `frozen_v6`: stored v1~v6 card bytes never change, so a v6 replay keeps the wording it was posted with; the
+    2026-12-09 rename (유돌 -> 짱돌/도리, fault routing line) is v7+ only. Each pair is (current, as posted).
+    """
     from automation.release_spec import (
         DORI_SURFACE_PREFIX, GATEWAY_STOP_SURFACE, RAG_MCP_SURFACE,
         LEGACY_SERVICE_LINES as LEGACY_LINES, legacy_service_surface as legacy_surface,
@@ -223,7 +227,7 @@ def approval_surface_lines(spec: ReleaseView) -> list[str]:
         if name.startswith(WRAPPER_SURFACE_PREFIX)
     ]
 
-    return [
+    lines = [
         *(
             ["형이 끈 정기 작업 유지: " + ", ".join(
                 name.removeprefix(OWNER_TIMER_PREFIX) for name, _digest in spec.surface_digests
@@ -261,9 +265,9 @@ def approval_surface_lines(spec: ReleaseView) -> list[str]:
             if wrapper_hosts
             else []
         ),
-        *(["도리 전환 켬: 노드 agent 게이트웨이가 #agent-chat 무시(유돌이 받음)",
-           f"유돌 게이트: 카드 올리기 명령 {YOODORI_CARD_COMMAND_COUNT}개 추가(실행 권한 없음)",
-           f"유돌 게이트: Gmail 읽기 {YOODORI_GMAIL_READ_COUNT}개 추가"] if any(
+        *(["도리 전환 켬: 노드 agent 게이트웨이가 #agent-chat 무시(짱돌이 받음)",
+           f"도리 게이트: 카드 올리기 명령 {YOODORI_CARD_COMMAND_COUNT}개 추가(실행 권한 없음)",
+           f"도리 게이트: Gmail 읽기 {YOODORI_GMAIL_READ_COUNT}개 추가"] if any(
             name.startswith(DORI_SURFACE_PREFIX) for name, _digest in spec.surface_digests
         ) else []),
         *([RELAY_LINE] if any(name == RELAY_SURFACE for name, _digest in spec.surface_digests) else []),
@@ -271,13 +275,27 @@ def approval_surface_lines(spec: ReleaseView) -> list[str]:
           if any(name == GATEWAY_STOP_SURFACE for name, _digest in spec.surface_digests) else []),
         *[
             f"채널 합치기: 노드의 대화(#agent-chat)·알림(#notifications)을 채널 "
-            f"{name.removeprefix(YOODORI_CHANNEL_PREFIX)}(유돌 채널)로"
+            f"{name.removeprefix(YOODORI_CHANNEL_PREFIX)}(짱돌 채널)로"
             for name, _digest in spec.surface_digests if name.startswith(YOODORI_CHANNEL_PREFIX)
         ],
         *(["검색 잠깐 끊김(~1분)·되돌림 있음"] if any(
             name == RAG_MCP_SURFACE for name, _digest in spec.surface_digests
         ) else []),
     ]
+    if not frozen_v6:
+        return lines
+    v6_wording = (
+        ("고장 알림: 정기 작업·doctor는 짱돌 받은편지함으로, 나머지는 #dori-pair 로", "고장 알림은 #dori-pair 로(유돌 먼저)"),
+        ("노드 알림·승인 카드를 도리 알림 봇으로 보냄", "노드 알림·승인 카드를 유돌 봇으로 보냄"),
+        ("#agent-chat 무시(짱돌이 받음)", "#agent-chat 무시(유돌이 받음)"),
+        ("도리 게이트: ", "유돌 게이트: "),
+        ("(짱돌 채널)로", "(유돌 채널)로"),
+        ("짱돌 요청 쓰기:", "유돌 요청 쓰기:"),
+        ("짱돌 기억 사본: 짱돌 omo 기억을", "유돌 기억 사본: 유돌 omo 기억을"),
+    )
+    for current, posted in v6_wording:
+        lines = [line.replace(current, posted) for line in lines]
+    return lines
 
 
 def render_v6(spec: ReleaseView, *, bundle_summary: str) -> str:
@@ -295,7 +313,7 @@ def render_v6(spec: ReleaseView, *, bundle_summary: str) -> str:
     facts = [
         f"배포 기준: `{spec.head_sha}`",
         f"배포 묶음: {bundle_summary}",
-        *approval_surface_lines(spec),
+        *approval_surface_lines(spec, frozen_v6=True),
         f"승인 식별값: `{spec.action_hash()}`",
         f"변경 상세: {len(spec.detail_messages())}개 메시지",
     ]
@@ -366,7 +384,7 @@ def render_v7(spec: ReleaseView) -> str:
     if spec.major_note:
         facts.append(spec.major_note)
     facts.append(f"승인 식별값: `{spec.action_hash()}`")
-    facts.append("자세한 건 유돌에게 물어보면 올려요")
+    facts.append("자세한 건 짱돌에게 물어보면 올려요")
     try:
         return render(OwnerMessage(
             subject_key=spec.version, subject=f"릴리스 {spec.version} 배포 승인",
@@ -409,7 +427,7 @@ def render_v8(spec: ReleaseView) -> str:
     if spec.major_note:
         facts.append(spec.major_note)
     facts.append(f"승인 식별값: `{spec.action_hash()}`")
-    facts.append("자세한 건 유돌에게 물어보면 올려요")
+    facts.append("자세한 건 짱돌에게 물어보면 올려요")
     try:
         return render(OwnerMessage(
             subject_key=spec.version, subject=f"릴리스 {spec.version} 배포 승인",

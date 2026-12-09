@@ -42,7 +42,7 @@ def test_fault_override_preserves_owner_target_and_sender(routing):
 
 @pytest.mark.parametrize("fault", [PAIR, None])
 @pytest.mark.parametrize("rc", [0, 1])
-def test_timer_failure_uses_pair_but_success_keeps_owner(routing, fault, rc):
+def test_timer_failure_goes_to_the_inbox_but_success_keeps_owner(routing, fault, rc):
     # Given: an installation with or without fault routing.
     path = routing / notice_bot.OVERRIDE
     payload = {"token": TOKEN, "channel_id": OWNER}
@@ -55,8 +55,11 @@ def test_timer_failure_uses_pair_but_success_keeps_owner(routing, fault, rc):
         routing, Job("sample", "* * * * *", "sample.py", (), "discord"), rc, "sample",
         send=lambda *args: sent.append(args),
     )
-    # Then: only failures take the fault destination.
-    assert sent[0][:2] == (TOKEN, PAIR if rc and fault else OWNER)
+    # Then: with a fault destination a failure posts nothing (it is counted in the fault inbox); else the owner gets it.
+    if rc and fault:
+        assert sent == []
+    else:
+        assert sent[0][:2] == (TOKEN, OWNER)
 
 
 @pytest.mark.parametrize("caller", ["healthcheck", "doctor", "attachment"])
