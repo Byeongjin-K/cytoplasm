@@ -106,8 +106,9 @@ def _mailon_failure(command: str, rc: int, stderr: str, **extra) -> int:
 def cmd_list(args) -> int:
     cfg = _cfg()
     sync_info = None
-    if args.all_folders and args.user_folders:
-        return _error("list", "usage_error", "--all-folders 또는 --user-folders 중 하나만.")
+    drafts = bool(getattr(args, "drafts", False))
+    if sum((args.all_folders, args.user_folders, drafts)) > 1:
+        return _error("list", "usage_error", "--all-folders · --user-folders · --drafts 중 하나만.")
     if args.since_days is not None and not (
             args.user_folders and 1 <= args.since_days <= mail_user_folders_mode.MAX_SINCE_DAYS):
         return _error("list", "usage_error", f"--since-days 1-{mail_user_folders_mode.MAX_SINCE_DAYS} 은 --user-folders 와 함께만.")
@@ -116,7 +117,7 @@ def cmd_list(args) -> int:
             ["--folders", "all"] if args.all_folders else []
         ) + (["--folders", "inbox,sent,user", "--since-days",
               str(args.since_days or mail_user_folders_mode.DEFAULT_SINCE_DAYS)]
-             if args.user_folders else [])
+             if args.user_folders else []) + (["--folders", "drafts"] if drafts else [])
         # One sync writes the store at a time (issue #256): wait for a running collection.
         held = collection_lock(SYNC_LOCK_WAIT_SECONDS)
         if held is None:
@@ -137,7 +138,10 @@ def cmd_list(args) -> int:
                              stderr_bytes=len(err.encode("utf-8")),
                              note=SYNC_FALLBACK_NOTE)
     if args.all_folders:
-        where, params = "1 = 1", ()
+        # The drafts box is the owner's unsent mail: read only through --drafts, never by triage or the digest.
+        where, params = "COALESCE(folder, '') != ?", ("drafts",)
+    elif drafts:
+        where, params = "folder = ?", ("drafts",)
     elif args.user_folders:
         where, params = _user_folder_where(cfg)
     else:
@@ -157,6 +161,7 @@ def cmd_list(args) -> int:
     }
     payload.update({"scope": "all-folders"} if args.all_folders else {})
     payload.update({"scope": "user-folders"} if args.user_folders else {})
+    payload.update({"scope": "drafts"} if drafts else {})
     return _emit(payload, 0)
 
 
@@ -206,7 +211,7 @@ def _snippet(body: str, word: str) -> str:
 def cmd_search(args) -> int:
     """Every query word must appear in the subject, sender or saved Markdown body (case-insensitive).
 
-    All folders; mails matched by subject or sender alone come first, then body matches, each newest
+    Every folder but the drafts box (``--drafts`` searches only the drafts box); mails matched by subject or sender alone come first, then body matches, each newest
     first, so a remembered subject is not pushed past the limit by mails that merely mention the words.
     Read-only (state.db opened mode=ro, Markdown only read). A mail whose Markdown file is missing is
     still matched by subject and sender and counted in `without_body`.
@@ -215,7 +220,9 @@ def cmd_search(args) -> int:
     words = [word.casefold() for word in args.query.split()]
     if not words:
         return _error("search", "usage_error", "--query에 찾을 낱말이 필요.")
-    rows = _db_rows(cfg, "1 = 1", (), None)
+    # The drafts box is the owner's unsent mail: searched only when asked (2026-12-09, review of #296).
+    rows = (_db_rows(cfg, "folder = ?", ("drafts",), None) if getattr(args, "drafts", False)
+            else _db_rows(cfg, "COALESCE(folder, '') != ?", ("drafts",), None))
     if not rows:
         return _error("search", "not_found",
                       "state.db가 없거나 비어 있음. 먼저 `list --sync`로 수집할 것.")
@@ -354,6 +361,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--since-days", type=int, default=None,
                    help="with --user-folders --sync: days back the user folders are collected "
                         f"(1-{mail_user_folders_mode.MAX_SINCE_DAYS}, default 7)")
+    s.add_argument("--drafts", action="store_true", default=False,
+                   help="the drafts box (임시보관함) only, read-only; with --sync collect it first")
     s.set_defaults(fn=cmd_list)
 
     s = sub.add_parser("get", help="one mail by uid")
@@ -368,6 +377,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--query", required=True)
     s.add_argument("--limit", type=int, default=20)
     s.add_argument("--masked", action="store_true", default=False)
+    s.add_argument("--drafts", action="store_true", default=False, help="search the drafts box only (read-only)")
     s.set_defaults(fn=cmd_search)
 
     s = sub.add_parser("classify", help="metadata-only triage (subject/sender)")

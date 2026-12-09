@@ -172,10 +172,12 @@ _TODO_NOTE_LIMIT = 2000
 TODO_ORIGIN_COMMANDS = ("mail-attachment", "mail-attachment-text", "drive-save")
 _NOTE_SHELL = re.compile(r"[;&|`$<>\\(){}*?!'\"]")
 
-USAGE = (f"YooDori gate: calendar <days 1-{CALENDAR_MAX_DAYS}> [query...], mail-list <n 1-{LIST_MAX}>,\n"
+USAGE = (f"YooDori gate: calendar <days 1-{CALENDAR_MAX_DAYS}> [query...], mail-list <n 1-{LIST_MAX}> [--drafts]\n"
+         "  (--drafts: the institutional drafts box, read-only; collect it with mail-sync --drafts),\n"
          "mail-get <uid> [--body], recall <question...>, status.\n"
-         f"Institutional mail search: mail-search <words...> [--limit n 1-{LIST_MAX}, default 20] (every folder,\n"
-         "  subject/sender/saved body, all words must match, newest first; read-only).\n"
+         f"Institutional mail search: mail-search <words...> [--limit n 1-{LIST_MAX}, default 20] [--drafts] (every\n"
+         "  folder but the drafts box, or --drafts for the drafts box only; subject/sender/saved body, all words must\n"
+         "  match, newest first; read-only).\n"
          "Institutional mail address by name: mail-resolve <name> (webmail autocomplete, read-only).\n"
          f"Gmail reads: gmail-list <n 1-{LIST_MAX}> [query...], gmail-list <n 1-{LIST_MAX}> --ids (ids only),\n"
          "  gmail-get <hex id> [--body].\n"
@@ -222,7 +224,8 @@ USAGE = (f"YooDori gate: calendar <days 1-{CALENDAR_MAX_DAYS}> [query...], mail-
          "  doc <" + "|".join(k for k in TOOLS if k not in {"patent", "stt", "meeting"}) + "> <sub> [args],\n"
          "  patent <create|checklist|draft|status|export> [args], stt <transcribe|ingest|polish> [args],\n"
          "  meeting <ingest|evidence> [args],\n"
-         f"  mail-sync [--all-folders [--since-days 1-{MAIL_SYNC_MAX_DAYS}]] (collect institutional mail now; waits for a\n"
+         f"  mail-sync [--drafts | --all-folders [--since-days 1-{MAIL_SYNC_MAX_DAYS}]] (collect institutional mail now;\n"
+         "  --drafts collects the drafts box only, read-only, never triaged; waits for a\n"
          "  running collection; --all-folders adds the user folders, never trash, spam or drafts, of the\n"
          "  last 7 days or of --since-days);\n"
          "  glossary-add <wrong> <right> [--kind lifelog|meeting] (the owner's transcript correction,\n"
@@ -247,8 +250,10 @@ def _mail_sync_scope(rest: list[str]) -> list[str]:
     """The only scopes mail-sync takes: none, --all-folders, or --all-folders --since-days N."""
     if not rest:
         return []
+    if rest == ["--drafts"]:
+        return ["--drafts"]
     if rest[0] != "--all-folders" or len(rest) not in (1, 3) or (len(rest) == 3 and rest[1] != "--since-days"):
-        raise Refused("mail-sync takes only --all-folders [--since-days N] besides the origin")
+        raise Refused("mail-sync takes only --drafts or --all-folders [--since-days N] besides the origin")
     days = ["--since-days", _int(rest[2], 1, MAIL_SYNC_MAX_DAYS)] if len(rest) == 3 else []
     return ["--user-folders", *days]
 
@@ -848,21 +853,23 @@ def build(words: list[str]) -> tuple[str, list[str], Path]:
             argv += ["--query", _text(args[1:], 80)]
         return name, argv, HOME
     if name == "mail-list":
-        if len(args) != 1:
-            raise Refused("mail-list needs exactly <n>")
-        return name, [py, str(LIVE / "mail/scripts/mail_wrapper.py"), "list", "--limit", _int(args[0], 1, LIST_MAX)], HOME
+        if len(args) not in (1, 2) or args[1:] not in ([], ["--drafts"]):
+            raise Refused("mail-list needs <n> [--drafts]")
+        return name, [py, str(LIVE / "mail/scripts/mail_wrapper.py"), "list", "--limit", _int(args[0], 1, LIST_MAX),
+                      *args[1:]], HOME
     if name == "mail-get":
         if not args or len(args) > 2 or not _UID.fullmatch(args[0]) or (len(args) == 2 and args[1] != "--body"):
             raise Refused("mail-get needs <uid> [--body]")
         return name, [py, str(LIVE / "mail/scripts/mail_wrapper.py"), "get", *args], HOME
     if name == "mail-search":
-        limit = "20"
+        limit, drafts = "20", bool(args) and args[-1] == "--drafts"
+        args = args[:-1] if drafts else args
         if len(args) >= 2 and args[-2] == "--limit":
             limit, args = _int(args[-1], 1, LIST_MAX), args[:-2]
         if not args or any(word.startswith("-") for word in args):
-            raise Refused("mail-search needs <query...> [--limit n]")
+            raise Refused("mail-search needs <query...> [--limit n] [--drafts]")
         return name, [py, str(LIVE / "mail/scripts/mail_wrapper.py"), "search", "--limit", limit,
-                      "--query", _text(args, 200)], HOME
+                      "--query", _text(args, 200), *(["--drafts"] if drafts else [])], HOME
     if name == "mail-resolve":
         if len(args) != 1 or args[0].startswith("-"):
             raise Refused("mail-resolve needs exactly one <name>")
