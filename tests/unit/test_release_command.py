@@ -49,6 +49,7 @@ class FakeDiscord:
         self.guild = guild
         self.fail = False
         self.posts: list[str] = []
+        self.proofs: list[dict[str, object]] = []
 
     def __call__(self, method: str, path: str, payload: dict[str, object] | None = None) -> object:
         del payload
@@ -63,6 +64,11 @@ class FakeDiscord:
             return {"id": _THREAD, "type": 11, "guild_id": self.guild}
         if path == f"/channels/{_THREAD}/messages/{self.message['id']}":
             return dict(self.message)
+        if path == f"/channels/{_THREAD}/messages?after={self.message['id']}&limit=100":
+            return [dict(proof) for proof in reversed(self.proofs)]
+        for proof in self.proofs:
+            if path == f"/channels/{_THREAD}/messages/{proof['id']}":
+                return dict(proof)
         raise OSError(f"unexpected path {path}")
 
 
@@ -71,7 +77,8 @@ def _gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, discord: FakeDiscord)
     (gate_dir / "pending").mkdir(parents=True)
     interop = tmp_path / "config.json"
     _ = interop.write_text(
-        json.dumps({"owner_id": _OWNER, "deploy_approvals_channel_id": _APPROVALS}), encoding="utf-8",
+        json.dumps({"owner_id": _OWNER, "deploy_approvals_channel_id": _APPROVALS, "card_bot_ids": [_CARD_BOT]}),
+        encoding="utf-8",
     )
     monkeypatch.setattr(skill_gate, "GATE_DIR", gate_dir)
     monkeypatch.setattr(skill_gate, "INTEROP_CONFIG", interop)
@@ -108,6 +115,49 @@ def _card(question: str, answer: str, *, by: str = "버튼", seconds_ago: float 
     }
     if webhook:
         message["webhook_id"] = author
+    return message
+
+
+Q849 = "짱돌 받는 길 켜진 거 확인되면 바로 내"
+_GATE_BOT = "1500000000000000006"
+
+
+def _fold(question: str, answer: str, *, meanings: str | None = "1=go 2=later 3=no", picked: str | None = "1",
+          user: str = _OWNER, by: str = "버튼", marker: bool = True, extra: str = "") -> str:
+    """The text the fork (#614) folds a tapped ``dori ask --release-ask`` card into."""
+    lines = [f"✅ **Q37** {'[release-ask] ' if marker else ''}{question}"]
+    lines += [f"-# [release-ask] meanings: {meanings}"] if meanings is not None else []
+    lines += [f"-# [release-ask] picked: {picked} by {user}"] if picked is not None else []
+    lines += [extra] if extra else []
+    return "\n".join(lines) + f"\n→ **{answer}**\n-# {by} · 12. 9. 23:01"
+
+
+def _ask(question: str, answer: str, *, card: dict[str, object] | None = None, **fold: object) -> dict[str, object]:
+    """A folded release-ask card message (the card's bot, components v2, one container holding one text)."""
+    message = _card(question, answer, **(card or {}))
+    message["components"] = [{"type": 17, "components": [{"type": 10, "content": _fold(question, answer, **fold)}]}]
+    return message
+
+
+def _proof(card: dict[str, object], *, user: str = _OWNER, kind: int = 3, author: str = _CARD_BOT,
+           interacted: str | None = None, offset: int = 1) -> dict[str, object]:
+    """The follow-up Discord stamps for a press on ``card``: interaction_metadata names the presser and the card."""
+    return {"id": str(int(str(card["id"])) + offset), "channel_id": _THREAD, "author": {"id": author, "bot": True},
+            "content": "형 답", "interaction_metadata": {"id": "9" * 18, "type": kind, "user": {"id": user},
+                                                       "interacted_message_id": interacted or str(card["id"])}}
+
+
+def _with_proof(card: dict[str, object], **proof: object) -> FakeDiscord:
+    discord = FakeDiscord(card)
+    discord.proofs.append(_proof(card, **proof))
+    return discord
+
+
+def _gate_card(question: str, answer: str, *, author: str = _GATE_BOT) -> dict[str, object]:
+    """A dori-gate question card (/_gate/ask) as the gate folds it on the owner's own button press: no by-line."""
+    message = _card(question, answer, author=author)
+    message["components"] = [{"type": 17, "components": [
+        {"type": 10, "content": f"✅ **Q37** {question}\n→ **1. {answer}**"}]}]
     return message
 
 
@@ -209,20 +259,23 @@ def test_a_message_that_cannot_command_a_release_records_nothing(
     assert _authorize() == 2
 
 
-def test_the_owners_tap_on_a_release_card_records_the_release_and_authorizes_its_surfaces(
+def test_the_owners_go_pick_on_a_release_ask_card_records_the_release_and_authorizes_its_surfaces(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Owner 2026-11-12 (#soodori): "봇 카드 버튼 답도 받게 해." The card is another Dori bot's, not the node's own.
-    discord = FakeDiscord(_card("사이토플라즘 릴리스 낼까? 들어갈 것: #237 + #238", "릴리스 해"))
+    # 2026-12-09 lead decision: only a marked release-ask card whose picked option means go; its words are not read.
+    discord = _with_proof(_ask("사이토플라즘 v1.4 낼까? 들어갈 것: #293", "응, 지금"))
     gate_dir = _gate(tmp_path, monkeypatch, discord)
 
     assert _command(_plan(tmp_path, discord.message)) == 0
 
     record = _record(gate_dir)
-    text = "✅ **Q37** 사이토플라즘 릴리스 낼까? 들어갈 것: #237 + #238\n→ **릴리스 해**\n-# 버튼 · 11. 12. 15:04"
+    text = _fold("사이토플라즘 v1.4 낼까? 들어갈 것: #293", "응, 지금")
     assert record["owner_command_kind"] == "card"
     assert record["owner_command_card_sha256"] == hashlib.sha256(text.encode()).hexdigest()
     assert record["owner_command_card_bot_id"] == _CARD_BOT
+    assert (record["owner_command_card_answer"], record["owner_command_card_option"],
+            record["owner_command_card_meaning"]) == ("응, 지금", "1", "go")
+    assert record["owner_command_card_proof_message_id"] == discord.proofs[0]["id"]
     assert discord.posts == []
     assert _decision() == 0
     assert _authorize() == 0
@@ -231,22 +284,29 @@ def test_the_owners_tap_on_a_release_card_records_the_release_and_authorizes_its
 @pytest.mark.parametrize(
     "card",
     [
-        pytest.param(_card("사이토플라즘 릴리스 낼까?", "나중에"), id="later-answer"),
-        pytest.param(_card("사이토플라즘 릴리스 낼까?", "릴리스는 미뤄"), id="defer-answer-naming-release"),
-        pytest.param(_card("이 초안 올릴까?", "올려"), id="card-without-release-word"),
-        pytest.param(_card("메일 정리할까?", "릴리스 해"), id="question-without-release-word"),
-        pytest.param(_card("사이토플라즘 릴리스 낼까?", "릴리스 해", by="글"), id="typed-not-tapped"),
-        pytest.param(_card("사이토플라즘 릴리스 낼까?", "릴리스 해", author="1" * 18, bot=False),
+        pytest.param(_ask("v1.4 낼까?", "다음 주에", picked="2"), id="later-pick"),
+        pytest.param(_ask("v1.4 낼까?", "응", picked="3"), id="no-pick-whatever-its-words"),
+        pytest.param(_card("사이토플라즘 릴리스 낼까?", "릴리스 해"), id="unmarked-card-even-naming-the-release"),
+        pytest.param(_card("v1.4 릴리스 언제 낼까?", Q849), id="unmarked-q849-card-is-not-retroactive"),
+        pytest.param(_ask("v1.4 릴리스 낼까?", "응", marker=False), id="meanings-on-a-card-without-the-marker"),
+        pytest.param(_ask("v1.4 낼까?", "릴리스 해", by="글"), id="typed-not-tapped"),
+        pytest.param(_ask("v1.4 낼까?", "릴리스 해", user="1" * 18), id="tapped-by-someone-else"),
+        pytest.param(_ask("v1.4 낼까?", "릴리스 해", meanings=None), id="no-meanings-line"),
+        pytest.param(_ask("v1.4 낼까?", "릴리스 해", picked=None), id="no-picked-line"),
+        pytest.param(_ask("v1.4 낼까?", "릴리스 해", card={"author": _GATE_BOT}), id="card-of-an-unlisted-bot"),
+        pytest.param(_ask("v1.4 낼까?", "릴리스 해", card={"author": "1" * 18, "bot": False}),
                      id="another-persons-card-shaped-message"),
-        pytest.param(_card("사이토플라즘 릴리스 낼까?", "릴리스 해", webhook=True), id="webhook-card"),
-        pytest.param(_card("사이토플라즘 릴리스 낼까?", "릴리스 해", folded=False), id="card-not-answered"),
-        pytest.param(_card("사이토플라즘 릴리스 낼까?", "릴리스 해", seconds_ago=25 * 3600), id="card-older-than-a-day"),
+        pytest.param(_ask("v1.4 낼까?", "릴리스 해", card={"webhook": True}), id="webhook-card"),
+        pytest.param(_ask("v1.4 낼까?", "릴리스 해", card={"seconds_ago": 25 * 3600}), id="card-older-than-a-day"),
+        pytest.param(_card("v1.4 낼까?", "릴리스 해", folded=False), id="card-not-answered"),
+        pytest.param(_gate_card("[release-ask] v1.4 낼까?", "릴리스 해", author=_CARD_BOT), id="gate-fold-has-no-meanings"),
+        pytest.param(_ask("v1.4 낼까?", "응**\n→ **2. 아니"), id="two-answer-lines"),
     ],
 )
 def test_a_card_that_is_not_the_owners_release_tap_records_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, card: dict[str, object],
 ) -> None:
-    discord = FakeDiscord(card)
+    discord = _with_proof(card)  # Discord's proof is there: the card itself must refuse
     gate_dir = _gate(tmp_path, monkeypatch, discord)
 
     assert _command(_plan(tmp_path, card)) == 4
@@ -255,15 +315,117 @@ def test_a_card_that_is_not_the_owners_release_tap_records_nothing(
     assert _authorize() == 2
 
 
-def test_a_release_card_edited_after_the_record_is_not_an_approval(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(("fold", "pick"), [
+    (dict(), (1, "go")), (dict(meanings="1=later 2=go", picked="2"), (2, "go")), (dict(meanings="1=no"), (1, "no")),
+    (dict(meanings="1=go 3=no"), None), (dict(meanings="2=go 1=no"), None), (dict(meanings="0=go"), None),
+    (dict(meanings="1=go 2=maybe"), None), (dict(meanings="1=go  2=no"), None), (dict(meanings="1=go 2=no "), None),
+    (dict(meanings="1=GO"), None), (dict(picked="4"), None), (dict(picked="0"), None), (dict(picked="1 "), None),
+    (dict(extra="-# [release-ask] meanings: 1=go"), None), (dict(extra="-# [release-ask] picked: 1 by 1"), None),
+    (dict(extra="see [release-ask] notes"), None), (dict(by="typed"), None), (dict(marker=False), None),
+], ids=["go", "go-second", "no", "gap", "out-of-order", "zero", "unknown-meaning", "double-space", "trailing-space",
+        "upper-case", "picked-past-the-end", "picked-zero", "picked-trailing-space", "two-meanings-lines",
+        "two-picked-lines", "another-marked-line", "typed", "no-marker"])
+def test_release_pick_reads_only_the_exact_fold(fold: dict, pick: tuple[int, str] | None) -> None:
+    found = release_command.release_pick(_fold("v1.4 낼까?", "응", **fold))
+    assert (None if found is None else (found.number, found.meaning)) == pick
+
+
+FORK_FOLD = ("[answered] **Q12** [release-ask] Release v2 now?\n-# [release-ask] meanings: 1=go 2=later 3=no\n"
+             "-# [release-ask] picked: {n} by {user}\n→ **{answer}**\n-# button · 1/2, 03:04")
+
+
+def _fork_card(n: int, answer: str, *, typed: bool = False) -> dict[str, object]:
+    """Fork #614 (eb4f66f8)'s fold, character for character; a typed answer keeps meanings but has no picked line."""
+    text = FORK_FOLD.format(n=n, user=_OWNER, answer=answer)
+    if typed:
+        text = text.replace(f"-# [release-ask] picked: {n} by {_OWNER}\n", "").replace("-# button", "-# typed")
+    message = _card("Release v2 now?", answer)
+    message["components"] = [{"type": 17, "components": [{"type": 10, "content": text}]}]
+    return message
+
+
+def test_fork_614s_fold_of_a_go_pick_records_the_release(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    discord = _with_proof(_fork_card(1, "Release it"))
+    gate_dir = _gate(tmp_path, monkeypatch, discord)
+
+    assert _command(_plan(tmp_path, discord.message)) == 0
+
+    record = _record(gate_dir)
+    assert (record["owner_command_card_option"], record["owner_command_card_meaning"]) == ("1", "go")
+
+
+@pytest.mark.parametrize("card", [_fork_card(2, "Not today"), _fork_card(3, "Drop it"),
+                                  _fork_card(1, "Release it", typed=True)], ids=["later", "no", "typed"])
+def test_fork_614s_fold_of_any_other_answer_records_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, card: dict[str, object],
 ) -> None:
-    discord = FakeDiscord(_card("사이토플라즘 릴리스 낼까?", "릴리스 해"))
+    gate_dir = _gate(tmp_path, monkeypatch, _with_proof(card))
+
+    assert _command(_plan(tmp_path, card)) == 4
+
+    assert not (gate_dir / "pending/release.json").exists()
+
+
+def test_the_marker_must_follow_the_question_id() -> None:
+    assert release_command.release_pick(_fold("v1.4 [release-ask] 낼까?", "응", marker=False)) is None
+
+
+@pytest.mark.parametrize("proofs", [
+    [], [dict(user="1" * 18)], [dict(kind=2)], [dict(interacted="1" * 19)], [dict(author=_GATE_BOT)],
+    [dict(), dict(user="1" * 18, offset=2)],
+], ids=["no-proof", "pressed-by-someone-else", "not-a-component-press", "proof-for-another-message",
+        "follow-up-from-another-bot", "someone-else-pressed-too"])
+def test_a_go_fold_without_discords_proof_of_the_owners_press_records_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proofs: list[dict],
+) -> None:
+    card = _ask("v1.4 낼까?", "응")
+    discord = FakeDiscord(card)
+    discord.proofs = [_proof(card, **proof) for proof in proofs]
+    gate_dir = _gate(tmp_path, monkeypatch, discord)
+
+    assert _command(_plan(tmp_path, card)) == 4
+
+    assert not (gate_dir / "pending/release.json").exists()
+
+
+def test_a_proof_gone_or_changed_after_the_record_is_not_an_approval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    discord = _with_proof(_ask("v1.4 낼까?", "응"))
     _ = _gate(tmp_path, monkeypatch, discord)
     assert _command(_plan(tmp_path, discord.message)) == 0
 
-    discord.message = {**discord.message, "components": [{"type": 17, "components": [
-        {"type": 10, "content": "✅ **Q37** 사이토플라즘 릴리스 낼까? v9도\n→ **릴리스 해**\n-# 버튼 · 11. 12. 15:04"}]}]}
+    discord.proofs = [_proof(discord.message, user="1" * 18)]
+    assert _authorize() == 1
+    discord.proofs = []
+    assert _authorize() != 0
+
+
+def test_a_gate_fold_answer_is_one_line() -> None:
+    from automation.owner_origin import card_answer
+
+    assert card_answer("✅ **Q37** v1.4 릴리스 낼까?\n→ **1. 응**", gate_fold=True) == ("v1.4 릴리스 낼까?", "1. 응")
+    assert card_answer("✅ **Q37** v1.4 릴리스 낼까?\n→ **1. 응\n→ **2. 아니**", gate_fold=True) is None
+
+
+@pytest.mark.parametrize("config", [None, '{"card_bot_ids": "1561048071851213013"}', '{"card_bot_ids": ["15610x"]}',
+                                    '{"card_bot_ids": [1561048071851213013]}', "[1, 2]", "not json"],
+                         ids=["missing-file", "not-a-list", "non-digit-id", "number-not-string", "top-level-list", "garbage"])
+def test_a_missing_or_malformed_card_bot_list_is_empty(tmp_path: Path, config: str | None) -> None:
+    from automation.owner_origin import bot_ids
+
+    path = tmp_path / "config.json"
+    if config is not None:
+        _ = path.write_text(config, encoding="utf-8")
+    assert bot_ids(path, "card_bot_ids") == frozenset()
+
+
+def test_a_release_card_edited_after_the_record_is_not_an_approval(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    discord = _with_proof(_ask("사이토플라즘 v1.4 낼까?", "응"))
+    _ = _gate(tmp_path, monkeypatch, discord)
+    assert _command(_plan(tmp_path, discord.message)) == 0
+
+    discord.message = _ask("사이토플라즘 v1.4 낼까? v9도", "응") | {"id": discord.message["id"]}
 
     assert _authorize() == 1
     assert _decision() == 7
