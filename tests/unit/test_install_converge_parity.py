@@ -21,10 +21,16 @@ from __future__ import annotations
 
 import base64
 import re
+import stat
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Final
 
+import pytest
+
+from automation.install import libexec_assets
 from automation.install.assets import build_inputs
+from automation.install.component_assets import FileSpec
 from automation.install.plan import _directories as _installer_directories
 from automation.node_config import default_node_config
 from automation.update_trust_state import release_floor_path
@@ -75,6 +81,49 @@ def test_both_install_paths_place_the_same_converge_helper_set() -> None:
         f"missing from installer: {sorted(provisioner - installer)}; "
         f"extra in installer: {sorted(installer - provisioner)}"
     )
+
+
+def test_shared_lock_spec_uses_ops_primary_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    config = default_node_config()
+    users = libexec_assets.pwd
+    monkeypatch.setattr(users, "getpwnam", lambda name: SimpleNamespace(pw_gid=4321))
+    monkeypatch.setattr(libexec_assets.grp, "getgrgid", lambda gid: SimpleNamespace(gr_name="deploy-primary"))
+    path = Path("/var/lib/autophagy-release/release-converge.lock")
+    lock = next(spec for spec in libexec_assets.libexec_files(_REPO, config) if spec.path == path)
+
+    assert (lock.mode, lock.owner, lock.group, lock.create_only) == (0o640, "root", "deploy-primary", True)
+
+
+@pytest.mark.parametrize(("shape", "mode", "group", "accepted"), [
+    (stat.S_IFREG, 0o640, "ops-group", True),
+    (stat.S_IFREG, 0o660, "ops-group", False),
+    (stat.S_IFREG, 0o640, "wrong-group", False),
+    (stat.S_IFLNK, 0o640, "ops-group", False),
+])
+def test_installer_checks_existing_lock_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    shape: int, mode: int, group: str, accepted: bool,
+) -> None:
+    path = tmp_path / "release-converge.lock"
+    spec = FileSpec(path, "", 0o640, "root", "ops-group", create_only=True)
+    native_lstat = Path.lstat
+
+    def lstat(candidate: Path) -> SimpleNamespace:
+        if candidate == path:
+            return SimpleNamespace(st_mode=shape | mode, st_uid=0, st_gid=123)
+        if candidate == tmp_path:
+            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+        result = native_lstat(candidate)
+        return SimpleNamespace(st_mode=result.st_mode, st_uid=result.st_uid, st_gid=result.st_gid)
+
+    with monkeypatch.context() as isolated:
+        isolated.setattr(Path, "lstat", lstat)
+        isolated.setattr(libexec_assets.grp, "getgrgid", lambda gid: SimpleNamespace(gr_name=group))
+        if accepted:
+            libexec_assets.validate_release_lock(spec)
+        else:
+            with pytest.raises(OSError, match="unsafe release lock"):
+                libexec_assets.validate_release_lock(spec)
 
 
 def test_the_verifier_the_converger_requires_is_installed_with_its_package() -> None:

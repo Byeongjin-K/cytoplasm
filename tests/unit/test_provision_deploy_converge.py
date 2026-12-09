@@ -23,9 +23,6 @@ from pathlib import Path
 _REPO = Path(__file__).resolve().parents[2]
 _HELPER_SRC = _REPO / "automation" / "converge_origin_main.sh"
 _PROVISION = _REPO / "automation" / "provision-deploy-converge.sh"
-_CONVERGE = _REPO / "automation" / "converge-release-runtime.sh"
-
-_SHARED_LOCK = "/tmp/autophagy-release-converge.lock"
 
 
 def _provision(prefix: Path, *, times: int = 1) -> subprocess.CompletedProcess[str]:
@@ -46,14 +43,15 @@ def _provision(prefix: Path, *, times: int = 1) -> subprocess.CompletedProcess[s
         "  done\n"
         '  command install "${args[@]}"\n'
         "}\n"
-        "export -f install\n"
+        'id() { [[ "$1" == "-gn" && -n "${2:-}" ]] || return 1; command id -gn; }\n'
+        "export -f install id\n"
     )
     call = " ".join(
         (
             "DEPLOY_CONVERGE_ASSUME_ROOT=1",
             f'HELPER_PATH="{prefix}/usr/local/libexec/autophagy-converge-origin-main"',
             f'HELPER_LIBDIR="{prefix}/usr/local/libexec/autophagy-converge.d"',
-            f'LOCK_DIR="{prefix}/srv/autophagy-private/locks"',
+            f'LOCK_DIR="{prefix}/var/lib/autophagy-release"',
             f'RELEASE_FLOOR_PATH="{prefix}/var/lib/autophagy/update-trust/release-floor.json"',
             f'bash "{_PROVISION}"',
         )
@@ -97,8 +95,35 @@ def test_installs_its_dependencies_beside_it_not_from_the_mutable_tree(tmp_path:
 def test_provisioning_is_idempotent(tmp_path: Path) -> None:
     assert _provision(tmp_path).returncode == 0
     first = (tmp_path / "usr/local/libexec/autophagy-converge-origin-main").read_bytes()
+    lock = tmp_path / "var/lib/autophagy-release/release-converge.lock"
+    assert lock.is_file()
+    assert lock.parent.stat().st_mode & 0o777 == 0o755
+    assert lock.stat().st_mode & 0o777 == 0o640
+    inode = lock.stat().st_ino
     assert _provision(tmp_path).returncode == 0
     assert (tmp_path / "usr/local/libexec/autophagy-converge-origin-main").read_bytes() == first
+    assert lock.stat().st_ino == inode
+
+
+def test_unsafe_lock_does_not_replace_installed_helper(tmp_path: Path) -> None:
+    helper = tmp_path / "usr/local/libexec/autophagy-converge-origin-main"
+    helper.parent.mkdir(parents=True)
+    helper.write_text("installed helper\n", encoding="utf-8")
+    libfile = helper.parent / "autophagy-converge.d" / "release_store.py"
+    libfile.parent.mkdir()
+    libfile.write_text("installed library\n", encoding="utf-8")
+    lock = tmp_path / "var/lib/autophagy-release/release-converge.lock"
+    lock.parent.mkdir(parents=True)
+    lock.parent.chmod(0o755)
+    lock.touch()
+    lock.chmod(0o600)
+
+    result = _provision(tmp_path)
+
+    assert result.returncode != 0
+    assert "unsafe release lock" in result.stderr
+    assert helper.read_text(encoding="utf-8") == "installed helper\n"
+    assert libfile.read_text(encoding="utf-8") == "installed library\n"
 
 
 def test_the_target_sha_comes_from_update_trust_not_from_the_caller() -> None:
@@ -132,12 +157,6 @@ def test_privileged_path_never_executes_the_mutable_runtime_tree() -> None:
     text = _HELPER_SRC.read_text(encoding="utf-8")
     assert "/srv/autophagy-agent-current" not in text
     assert "RELEASE_CURRENT" not in text
-
-
-def test_helper_shares_the_lock_with_converge_release_runtime() -> None:
-    """Different lock files = two convergences can flip the runtime out of order."""
-    assert _SHARED_LOCK in _HELPER_SRC.read_text(encoding="utf-8")
-    assert _SHARED_LOCK in _CONVERGE.read_text(encoding="utf-8")
 
 
 def test_helper_resolves_the_signed_public_release_itself() -> None:
