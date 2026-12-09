@@ -89,7 +89,9 @@ def _recent(received: str | None, first_seen: int | str | None, now: datetime) -
         stamp = (datetime.fromtimestamp(int(candidate), timezone.utc) if candidate.isdecimal()
                  else datetime.fromisoformat(candidate))
         if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
+            # MailOn writes the host's local time (parse_millis uses datetime.fromtimestamp): KST on
+            # a host in Asia/Seoul, so reading it as UTC put a mail under 9 hours old in the future.
+            stamp = stamp.astimezone()
     except (TypeError, ValueError, OverflowError, OSError):
         return False
     return now - timedelta(days=RECENT_DAYS) <= stamp <= now
