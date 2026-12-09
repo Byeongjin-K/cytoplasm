@@ -601,19 +601,16 @@ def test_render_digest_dm_escapes_markdown_and_neutralizes_mentions() -> None:
 
 
 def test_render_digest_dm_recv_time_kst_variants() -> None:
-    # Given: Z-suffixed, naive(UTC 가정), and unparseable recv_date values
+    # Given: Z-suffixed and unparseable recv_date values (naive ones: test_mail_digest_kst.py)
     zulu = _card_item(recv_date="2026-07-18T09:01:00Z")
-    naive = _card_item(recv_date="2026-07-18T09:01:00")
     broken = _card_item(recv_date="not-a-date")
     empty = _card_item(recv_date="")
     # When: each variant is rendered
     lines_zulu = triage_digest.render_digest_dm([zulu], kst_now=_KST_NOW).splitlines()
-    lines_naive = triage_digest.render_digest_dm([naive], kst_now=_KST_NOW).splitlines()
     lines_broken = triage_digest.render_digest_dm([broken], kst_now=_KST_NOW).splitlines()
     lines_empty = triage_digest.render_digest_dm([empty], kst_now=_KST_NOW).splitlines()
     # Then: parseable dates show KST, unparseable ones omit 수신 without crashing
     assert "수신 07-18 18:01" in lines_zulu
-    assert "수신 07-18 18:01" in lines_naive
     assert not any(line.startswith("수신") for line in lines_broken + lines_empty)
 
 

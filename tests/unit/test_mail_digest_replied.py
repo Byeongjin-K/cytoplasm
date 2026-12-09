@@ -21,9 +21,17 @@ import triage_llm  # noqa: E402
 import triage_mode  # noqa: E402
 import triage_recipient  # noqa: E402
 
+from tests.unit.test_mail_digest_kst import host_zone as host_zone  # noqa: E402
+
 _OWNER = "owner@inst.example"
 _PARTNER = '"상대" <partner@corp.example>'
 _SUBJECT = "[기관] 계약서 초안 검토 요청"
+
+
+@pytest.fixture(autouse=True)
+def _seoul_host(host_zone) -> None:
+    # The stored times below are naive, as MailOn writes them on the node (Asia/Seoul).
+    host_zone("Asia/Seoul")
 
 
 def _body(to: str, cc: str = "") -> str:
@@ -112,7 +120,7 @@ def test_run_digest_marks_replied_mail_and_keeps_unanswered_one(
     cards = out.split("### ")
     answered = next(card for card in cards if "계약서" in card)
     still_open = next(card for card in cards if "수지분석" in card)
-    assert "📤 회신함 · 10-14 17:06" in answered and "회신 필요" not in answered
+    assert "📤 회신함 · 10-14 08:06" in answered and "회신 필요" not in answered
     assert "↩️ 회신 필요" in still_open and "회신함" not in still_open
 
 
@@ -169,7 +177,7 @@ def _heading(item: dict) -> str:
 
 
 def test_replied_card_title_starts_with_done_mark_and_reply_time() -> None:
-    assert _heading(_replied(1, subject="H200 문의")) == "### 1. ✅ 회신 완료(11-13 21:37) · H200 문의"
+    assert _heading(_replied(1, subject="H200 문의")) == "### 1. ✅ 회신 완료(11-13 12:37) · H200 문의"
 
 
 def test_replied_card_without_a_readable_time_still_says_done() -> None:
@@ -198,7 +206,7 @@ def test_all_answered_digest_has_nothing_to_do() -> None:
 def test_longest_replied_card_still_fits_one_discord_message() -> None:
     card = triage_digest.render_item(
         _replied(999, subject="제" * 5000, summary="요" * 5000), kst_now=_NOV_14_0900)
-    assert card.startswith("### 999. ✅ 회신 완료(11-13 21:37) · ")
+    assert card.startswith("### 999. ✅ 회신 완료(11-13 12:37) · ")
     assert len(card) <= 2000
 
 
@@ -220,4 +228,4 @@ def test_run_digest_puts_the_done_mark_on_the_answered_card(
     assert "KST · 할 일 1건 / 회신 완료 1건" in out
     headings = [line for line in out.splitlines() if line.startswith("### ")]
     assert headings[0] == "### 1. FW: 수지분석 협조요청"
-    assert headings[1].startswith("### 2. ✅ 회신 완료(10-14 17:06) · ")
+    assert headings[1].startswith("### 2. ✅ 회신 완료(10-14 08:06) · ")

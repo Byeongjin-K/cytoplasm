@@ -250,7 +250,9 @@ def _kst_stamp(stamp: str) -> str:
     except ValueError:
         return ""
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)  # wrapper dates are UTC
+        # MailOn stores recv_date naive in the mail host's local time (KST on the node); reading
+        # it as UTC showed every 수신·회신 time 9 hours late (2026-12-09), like mail_quote did.
+        parsed = parsed.astimezone()
     return parsed.astimezone(ZoneInfo("Asia/Seoul")).strftime("%m-%d %H:%M")
 
 
