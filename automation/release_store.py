@@ -237,7 +237,7 @@ def _verify_current(sha: str, store_root: Path) -> None:
         raise ReleaseStoreError(f"current/.origin-sha is {marker}, expected {sha}")
 
 
-def _configured_store_root() -> Path:
+def _configured_paths() -> tuple[Path, Path]:
     module_root = Path(__file__).resolve().parent
     import_root = (
         module_root
@@ -247,12 +247,8 @@ def _configured_store_root() -> Path:
     if str(import_root) not in sys.path:
         sys.path.insert(0, str(import_root))
     from automation.node_config import load_node_config
-    return load_node_config().service_root
-
-
-def _require_root_for_default_store(store_root: Path) -> None:
-    if store_root == _configured_store_root() and os.geteuid() != 0:
-        raise ReleaseStoreError("privileged release install must run as root")
+    config = load_node_config()
+    return config.service_root, config.deploy_checkout
 
 
 def main() -> int:
@@ -270,16 +266,28 @@ def main() -> int:
     _ = rollback.add_argument("--sha", required=True)
     _ = rollback.add_argument("--store-root", type=Path)
     args = cast(_CliArgs, cast(object, parser.parse_args()))
-    store_root = args.store_root if args.store_root is not None else _configured_store_root()
+    is_root = os.geteuid() == 0
+    # An explicit non-root read-only lookup does not need node configuration.
+    if args.command == "current" and not is_root and args.store_root is not None:
+        store_root = args.store_root
+        configured_store = None
+        configured_mirror = None
+    else:
+        configured_store, configured_mirror = _configured_paths()
+        store_root = args.store_root if args.store_root is not None else configured_store
+    if is_root and store_root != configured_store:
+        raise ReleaseStoreError("root may only use --store-root matching the configured service root")
+    if args.command != "current" and not is_root and store_root == configured_store:
+        raise ReleaseStoreError("privileged release install must run as root")
     if args.command == "install":
-        _require_root_for_default_store(store_root)
-        if store_root == _configured_store_root() and args.git_root is None:
+        if store_root == configured_store and args.git_root is None:
             raise ReleaseStoreError("privileged release install requires --git-root")
+        if is_root and args.git_root != configured_mirror:
+            raise ReleaseStoreError("root may only use --git-root matching the configured deploy checkout")
         release = _install(args.sha, store_root, sys.stdin.buffer.read(), git_root=args.git_root)
         print(f"RELEASE-STORE-OK installed={release} current->{args.sha}")
         return 0
     if args.command == "rollback":
-        _require_root_for_default_store(store_root)
         release = rollback_current(store_root, failed_sha=args.failed_sha, prior_sha=args.sha)
         print(f"RELEASE-STORE-OK rolled-back={release}")
         return 0
