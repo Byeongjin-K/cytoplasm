@@ -135,6 +135,15 @@ URLLIB_CHUNK_SIZE = 1024 * 1024                  # 1 MB per read
 # coming stays 'fail' for the next retry and for the attachment archive's own recovery run,
 # which keeps no budget (see mail_attachment_retry.py).
 SYNC_LARGE_DOWNLOAD_BUDGET_S = 90.0
+# 2026-12-09: the webmail sent three 1-1.3 MB attachments of one mail at about 14 KB/s, so each
+# stopped at the 90 s above in the sync and again in its retries (the retry phase used the same
+# budget). A retried file gets this long instead, and the whole retry phase ends at the deadline
+# the sync passes (main.SYNC_RETRY_PHASE_END_S), so the run still ends inside the wrapper's 900 s.
+RETRY_LARGE_DOWNLOAD_BUDGET_S = 600.0
+#: A retried file is started only with at least this long left before the retry phase's
+#: deadline: with less it gets no more than its first try had (a 30 s in-page fetch, then 90 s
+#: streamed), so it waits for the next run instead, without spending an attempt.
+RETRY_MIN_START_S = 120.0
 
 # How long the inbox list may take to show its first row after login. It was 90 s (31 polls);
 # from 2026-11-30 the node's polls before the first row rose from at most 5 (11-29) to 21
@@ -386,6 +395,8 @@ class InboxScraper:
 
     #: Seconds one urllib download may take in total; None keeps no limit.
     large_download_budget_s: float | None = None
+    #: time.monotonic() at which any urllib download ends, whatever its own budget; None = none.
+    download_deadline: float | None = None
 
     # ------------------------------------------------------------ setup
 
@@ -841,6 +852,9 @@ class InboxScraper:
         # attachment at once, and one giving up must not delete or overwrite the other's bytes.
         tmp_path = target.with_name(f"{target.name}.{uuid.uuid4().hex[:12]}.part")
         budget = self.large_download_budget_s
+        if self.download_deadline is not None:
+            left = max(1.0, self.download_deadline - time.monotonic())
+            budget = left if budget is None else min(budget, left)
         deadline = None if budget is None else time.monotonic() + budget
         read_timeout = 300 if budget is None else min(300, BUDGETED_READ_TIMEOUT_S, budget)
         try:
@@ -943,9 +957,14 @@ class InboxScraper:
                           ref.uid, ref.subject, e)
 
     def retry_failed_attachments(
-        self, state_db: StateDB, *, max_attempts: int = 5,
+        self, state_db: StateDB, *, max_attempts: int = 5, deadline: float | None = None,
     ) -> tuple[int, int]:
-        """Retry attachments previously marked 'fail'. Returns (succeeded, still_failing)."""
+        """Retry attachments previously marked 'fail'. Returns (succeeded, still_failing).
+
+        With ``deadline`` (a time.monotonic() value) each file may stream for up to
+        RETRY_LARGE_DOWNLOAD_BUDGET_S but never past the deadline, and the files left when less
+        than RETRY_MIN_START_S remains are not tried this run (no attempt is recorded).
+        """
         failed = [
             rec for rec in state_db.all_failed_attachments(max_attempts=EXTERNAL_MAX_ATTEMPTS)
             if (rec["attempts"] < max_attempts or is_large_file_link(rec["href"]))
@@ -957,33 +976,51 @@ class InboxScraper:
 
         succeeded = 0
         still_failing = 0
-        for rec in failed:
-            uid = rec["uid"]
-            filename = rec["filename"]
-            href = rec["href"]
-            declared_size = rec.get("size_bytes")
-            try:
-                full_url = urljoin(MAILON_ORIGIN, href) if href else href
-                saved = self._download_attachment(
-                    uid, filename, full_url, declared_size=declared_size,
-                )
-                state_db.record_attachment(
-                    uid, filename=filename, href=full_url,
-                    status="ok", size_bytes=saved.size,
-                    local_path=str(saved.local_path),
-                )
-                succeeded += 1
-                log.info("retry OK: uid=%s %s", uid, filename)
-            except Exception as e:
-                state_db.record_attachment(
-                    uid, filename=filename, href=href,
-                    status="fail", size_bytes=declared_size,
-                    error_msg=str(e)[:500],
-                )
-                still_failing += 1
-                log.warning("retry STILL FAILED: uid=%s %s: %s",
-                            uid, filename, str(e)[:200])
+        saved_budget = (self.large_download_budget_s, self.download_deadline)
+        try:
+            for index, rec in enumerate(failed):
+                if deadline is not None:
+                    left = deadline - time.monotonic()
+                    if left < RETRY_MIN_START_S:
+                        log.info("retry phase has %.0fs left; %d attachment(s) wait for the "
+                                 "next run", max(0.0, left), len(failed) - index)
+                        break
+                    self.large_download_budget_s = RETRY_LARGE_DOWNLOAD_BUDGET_S
+                    self.download_deadline = deadline
+                ok = self._retry_one(state_db, rec)
+                succeeded += ok
+                still_failing += not ok
+        finally:
+            self.large_download_budget_s, self.download_deadline = saved_budget
         return (succeeded, still_failing)
+
+    def _retry_one(self, state_db: StateDB, rec: dict) -> bool:
+        """Download one failed attachment again and record the outcome; True when saved."""
+        uid = rec["uid"]
+        filename = rec["filename"]
+        href = rec["href"]
+        declared_size = rec.get("size_bytes")
+        try:
+            full_url = urljoin(MAILON_ORIGIN, href) if href else href
+            saved = self._download_attachment(
+                uid, filename, full_url, declared_size=declared_size,
+            )
+            state_db.record_attachment(
+                uid, filename=filename, href=full_url,
+                status="ok", size_bytes=saved.size,
+                local_path=str(saved.local_path),
+            )
+            log.info("retry OK: uid=%s %s", uid, filename)
+            return True
+        except Exception as e:
+            state_db.record_attachment(
+                uid, filename=filename, href=href,
+                status="fail", size_bytes=declared_size,
+                error_msg=str(e)[:500],
+            )
+            log.warning("retry STILL FAILED: uid=%s %s: %s",
+                        uid, filename, str(e)[:200])
+            return False
 
     # --------------------------------------------------------- probe
 

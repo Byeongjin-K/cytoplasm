@@ -63,7 +63,7 @@ class _Run:
 
         return _Browser()
 
-    def sync_once(self, _browser, _cfg, _db, _folders, _args, _since, counted):
+    def sync_once(self, _browser, _cfg, _db, _folders, _args, _since, counted, *, retry_until):
         counted[0] += 1  # each attempt saves one new mail before its outcome
         outcome = self.outcomes.pop(0)
         if outcome is not None:
@@ -207,7 +207,7 @@ def test_the_second_attempt_is_cut_before_the_wrapper_timeout(run_sync, monkeypa
     monkeypatch.setattr(mailon_main.signal, "alarm", alarms.append)
 
     class _Hang(_Run):
-        def sync_once(self, *a):
+        def sync_once(self, *a, retry_until):
             if self.opened == 2:
                 # The alarm fires inside a per-mail loop that logs any Exception and goes on,
                 # like _sync_user_folders and the attachment retries do.
@@ -216,7 +216,7 @@ def test_the_second_attempt_is_cut_before_the_wrapper_timeout(run_sync, monkeypa
                         mailon_main.signal.getsignal(mailon_main.signal.SIGALRM)(None, None)
                     except Exception:  # noqa: BLE001, S112 - the loop under test swallows these
                         continue
-            return super().sync_once(*a)
+            return super().sync_once(*a, retry_until=retry_until)
 
     previous = mailon_main.signal.getsignal(mailon_main.signal.SIGALRM)
     try:

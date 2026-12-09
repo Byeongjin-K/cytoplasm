@@ -288,6 +288,12 @@ SYNC_RETRY_WITHIN_S = 300.0
 #: The second attempt is cut at this many seconds from the run's start and recorded as failed,
 #: a minute before the wrapper's default 900 s timeout would kill the process.
 SYNC_RETRY_DEADLINE_S = 840.0
+#: The retry phase of failed attachments stops this many seconds after the run started: it
+#: starts no file after that and cuts the one streaming (scraper.RETRY_LARGE_DOWNLOAD_BUDGET_S
+#: per file). Over 14 days to 2026-12-09, 99 % of successful runs ended within 250 s and the
+#: steps after the retry phase took at most 1 s, so 600 s leaves the 840 s deadline above and
+#: the wrapper's 900 s untouched.
+SYNC_RETRY_PHASE_END_S = 600.0
 
 
 class SyncRetryDeadline(BaseException):
@@ -319,9 +325,11 @@ def _transient_sync_failure(error: BaseException) -> bool:
 
 
 def _sync_once(browser: AgentBrowser, cfg, db: StateDB, folders: list[str], args,
-               since_days: int | None, counted: list[int]) -> tuple[int, int]:
+               since_days: int | None, counted: list[int], *,
+               retry_until: float | None = None) -> tuple[int, int]:
     """One login-to-backfill pass; ``counted[0]`` grows as folders finish, so the mails a
-    failed attempt already saved stay counted (the next attempt skips them as saved)."""
+    failed attempt already saved stay counted (the next attempt skips them as saved).
+    ``retry_until`` (time.monotonic()) ends the failed-attachment retry phase."""
     login(browser, cfg)
     all_folders = folders == ["all"]
     scraper = InboxScraper(
@@ -369,7 +377,7 @@ def _sync_once(browser: AgentBrowser, cfg, db: StateDB, folders: list[str], args
         counted[0] += _sync_user_folders(db, user_scraper, cfg, limit, PROJECT_ROOT, since_days)
 
     # Retry previously-failed attachments (global, once per run).
-    retry_ok, retry_fail = scraper.retry_failed_attachments(db)
+    retry_ok, retry_fail = scraper.retry_failed_attachments(db, deadline=retry_until)
     if retry_ok or retry_fail:
         log.info("attachment retry phase: %d succeeded, %d still failing",
                  retry_ok, retry_fail)
@@ -423,12 +431,14 @@ def cmd_sync(args) -> int:
     pause_s = env_seconds("MAILON_SYNC_RETRY_PAUSE_S", SYNC_RETRY_PAUSE_S)
     within_s = env_seconds("MAILON_SYNC_RETRY_WITHIN_S", SYNC_RETRY_WITHIN_S)
     deadline_s = env_seconds("MAILON_SYNC_RETRY_DEADLINE_S", SYNC_RETRY_DEADLINE_S)
+    retry_until = started + env_seconds("MAILON_SYNC_RETRY_PHASE_END_S", SYNC_RETRY_PHASE_END_S)
     for attempt in (1, 2):
         failure: BaseException | None = None
         browser = _make_browser(cfg)
         armed = attempt == 2 and _arm_retry_deadline(deadline_s - (time.monotonic() - started))
         try:
-            retry_ok, retry_fail = _sync_once(browser, cfg, db, folders, args, since_days, counted)
+            retry_ok, retry_fail = _sync_once(browser, cfg, db, folders, args, since_days, counted,
+                                              retry_until=retry_until)
         except (Exception, SyncRetryDeadline) as e:  # classified by _sync_failed, as before
             failure = e
         finally:
