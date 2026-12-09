@@ -371,6 +371,7 @@ def cmd_command(args: argparse.Namespace) -> int:
         raise ReleaseSpecError("plan file is not a JSON object")
     url = str(payload.get("owner_command_url", ""))
     transcript = payload.get("owner_command_transcript")
+    receipt = payload.get("owner_command_card_receipt")
     spec = spec_from_plan(payload, secrets.token_hex(16))
     try:
         link = release_command.parse_link(url)
@@ -382,7 +383,14 @@ def cmd_command(args: argparse.Namespace) -> int:
             transcript=transcript if isinstance(transcript, str) else None,
             fetch=lambda path: skill_gate._api("GET", path),  # noqa: SLF001
             card_bots=owner_origin.bot_ids(skill_gate.INTEROP_CONFIG, "card_bot_ids"),
+            receipt=receipt if isinstance(receipt, dict) else None,
+            receipt_key=release_command.receipt_key(skill_gate.INTEROP_CONFIG),
         )
+        # Before any supersede, read only: a message used for another HEAD, or a second release-ask card for this HEAD,
+        # must not retire the live record. The claims themselves are written next to the record, under the lease.
+        release_command.check_claim(skill_gate.GATE_DIR, link.message_id, spec.head_sha)
+        if basis["owner_command_kind"] == "card":
+            release_command.check_card_head(skill_gate.GATE_DIR, spec.head_sha, link.message_id)
     except (release_command.CommandRefused, ApprovalSurfaceError, OSError) as error:
         print(f"RELEASE-COMMAND-REFUSED: {error}", file=sys.stderr)
         return 4
@@ -399,10 +407,19 @@ def cmd_command(args: argparse.Namespace) -> int:
         else:
             try:
                 release_command.claim(skill_gate.GATE_DIR, link.message_id, spec.head_sha)
+                if basis["owner_command_kind"] == "card":
+                    release_command.check_card_head(skill_gate.GATE_DIR, spec.head_sha, link.message_id)
             except release_command.CommandRefused as error:
                 print(f"RELEASE-COMMAND-REFUSED: {error}", file=sys.stderr)
                 return 4
             release_command.write_record(record_path, release_command.new_record(spec, link, basis))
+        if basis["owner_command_kind"] == "card":
+            # After the record, so an interrupted run leaves no claim; a resume of the same card writes it again.
+            try:
+                release_command.claim_card_head(skill_gate.GATE_DIR, spec.head_sha, link.message_id)
+            except release_command.CommandRefused as error:
+                print(f"RELEASE-COMMAND-REFUSED: {error}", file=sys.stderr)
+                return 4
     print(f"RELEASE-COMMAND: {spec.version} at {spec.head_sha[:12]} by the owner message {basis['owner_command_url']}",
           file=sys.stderr)
     print(json.dumps({"message_id": link.message_id}))
